@@ -836,6 +836,27 @@ class ContextWindow(unittest.TestCase):
             self.assertEqual(both["models"]["dense"]["window"], 65536)
 
 
+class Badges(unittest.TestCase):
+    """The badges at the top of the README state facts; the ones that are typed in must match the pins."""
+
+    def test_typed_in_badges_match_what_the_kit_pins_and_tests(self):
+        import re
+        readme = (KIT_ROOT / "README.md").read_text(encoding="utf-8")
+        version = util.pins()["hermes-agent"]["version"]
+        self.assertIn(f"agent-Hermes%20Agent%20{version}-", readme)
+        workflows = KIT_ROOT / ".github" / "workflows"
+        if not workflows.is_dir():
+            self.skipTest("the workflows are not part of a release archive")
+        cuda = re.findall(r'cuda: "(\d+\.\d+)\.\d+"', (workflows / "cuda-build.yml").read_text())
+        self.assertTrue(cuda)
+        self.assertIn("CUDA%20build--tested-" + "%20%7C%20".join(cuda) + "-", readme)
+        clean = (workflows / "ci.yml").read_text()
+        for name in ("Ubuntu", "Debian", "Fedora"):
+            self.assertIn(f"name: {name}", clean)
+        for workflow in re.findall(r"actions/workflow/status/[^/]+/[^/]+/([a-z-]+\.yml)", readme):
+            self.assertTrue((workflows / workflow).is_file(), workflow)
+
+
 class NoRoot(unittest.TestCase):
     def test_sudo_is_hidden_from_what_the_installer_runs(self):
         with tempfile.TemporaryDirectory() as folder:

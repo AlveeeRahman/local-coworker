@@ -22,8 +22,12 @@ out="$(cd -- "$out" && pwd -P)"
 archive="local-coworker-$version.tar.gz"
 
 # Files are taken from the commit, not the working folder, so nothing uncommitted
-# or untracked can end up in a release. .gitattributes names what is left out.
-git -C "$here" archive --format=tar --prefix="local-coworker-$version/" HEAD | gzip -n -9 > "$out/$archive"
+# or untracked can end up in a release. The repository's own CI settings are left
+# out here, by name. (Marking them export-ignore in .gitattributes would do the
+# same, but it also hides them from tools that read the repository as an archive:
+# OpenSSF Scorecard then reports that there are no workflows.)
+git -C "$here" archive --format=tar --prefix="local-coworker-$version/" HEAD -- . ':(exclude).github' |
+  gzip -n -9 > "$out/$archive"
 sum="$(sha256sum "$out/$archive" | cut -d' ' -f1)"
 git -C "$here" show HEAD:get.sh | sed -e "s/@VERSION@/$version/" -e "s/@SHA256@/$sum/" > "$out/get.sh"
 grep -q "pinned_version=\"$version\" pinned_sha256=\"$sum\"" "$out/get.sh" ||

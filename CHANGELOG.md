@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `.github` is no longer marked export-ignore, which had hidden the workflows from OpenSSF Scorecard's scanner; the release build leaves it out by name instead.
+- Badges at the top of the README: release, licence, CI, CUDA build, CodeQL, and what the kit pins and tests. A unit test keeps the typed-in ones in step with the pins and workflows.
+
 ## 1.0.2 - 2026-12-17
 
 - The context window is chosen from each model's own header and the machine's VRAM: the largest of 272K, 200K, 128K, 65K and 32K whose cache fits beside the model. Before, it was a guess from VRAM alone for mixture-of-experts models and a fixed 65K for dense ones.
