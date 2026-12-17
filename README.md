@@ -164,7 +164,7 @@ On one host (Ryzen 9 9950X, 60 GiB RAM, RTX 4000 Ada 20 GiB, Ubuntu 24.04, X11):
 - These stages run for real: models (linking existing files that match their pinned checksums, downloading one that did not), keys, roles, overlay, voice typing, trace log. The launch profile the kit wrote equals the hand-built one. A sentence spoken by the kit's speech engine came back from voice typing word for word; a recording of a person came back as punctuated text that nobody has checked against a script.
 - Every patch applies to a clean checkout at its pinned commit.
 
-CI runs the unit tests on Python 3.9, 3.12 and 3.13, the dry runs, and a real install on a clean machine with no GPU: see the Actions tab for its current state.
+CI runs the unit tests on Python 3.9, 3.12 and 3.13, the dry runs, and a real install on a clean machine with no GPU, followed by voice typing, the skill packs (fetched, listed by Hermes, added twice, removed) and the add-ons: see the Actions tab for its current state.
 
 Not tested:
 
