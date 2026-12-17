@@ -4,6 +4,8 @@ Everything here works on temporary folders. Nothing reads or writes the real
 home folder: HOME is pointed at a temporary one for the tests that look at it.
 """
 
+from __future__ import annotations
+
 import io
 import os
 import subprocess
