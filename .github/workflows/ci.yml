@@ -152,7 +152,8 @@ jobs:
           for skill in doublecheck research-hound skill-vision agent-oracle market-research meeting-synthesizer prd-generator stakeholder-updates user-story-writer llm-wiki research-paper-writing grill-me ast-grep avoid-ai-writing docx pptx xlsx security-threat-model security-best-practices; do
             test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/SKILL.md"
             test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/UPSTREAM.md"
-            test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/LICENSE"
+            # The licence travels with each skill, under whichever name its repository uses.
+            test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/LICENSE" || test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/LICENSE.txt"
           done
           grep -q "Running on Hermes" "$RUNNER_TEMP/coworker/skills/upstream/prd-generator/SKILL.md"
           grep -q "Running on Hermes" "$RUNNER_TEMP/coworker/skills/upstream/docx/SKILL.md"
