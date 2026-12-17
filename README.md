@@ -86,7 +86,7 @@ kit report                      # a description of the install that is safe to p
 kit uninstall                   # remove the program; your notes, keys and settings stay unless --purge
 ```
 
-How this project is held to reproducibility, given that an AI agent wrote most of it: [docs/reproducibility.md](docs/reproducibility.md). Something not working: [docs/troubleshooting.md](docs/troubleshooting.md). Updating and removing: [docs/lifecycle.md](docs/lifecycle.md). What contacts the network and what is collected (by this kit: nothing): [docs/network-and-privacy.md](docs/network-and-privacy.md).
+How this project is held to reproducibility, given that an AI agent wrote most of it: [docs/reproducibility.md](docs/reproducibility.md). How the browser and desktop tools work together, and what was changed in DeskDive: [docs/desktop-and-browser.md](docs/desktop-and-browser.md). Something not working: [docs/troubleshooting.md](docs/troubleshooting.md). Updating and removing: [docs/lifecycle.md](docs/lifecycle.md). What contacts the network and what is collected (by this kit: nothing): [docs/network-and-privacy.md](docs/network-and-privacy.md).
 
 In the chat:
 
@@ -238,5 +238,40 @@ scripts/            build-release.sh, and the container tests: clean-room.sh and
 ```
 
 Why Python's standard library and not TypeScript or Rust: an installer has to run before anything is installed. A Node interface would need Node first; a Rust one would need a compiler, or prebuilt binaries and a signing pipeline. Python 3 with `curses` is already on the machines this targets.
+
+## Acknowledgements
+
+Local Coworker is an installer and a set of joins. Nearly everything it installs is other people's work, fetched from their own repositories and left under their licences. This project adds the installer, three sets of patches, two plugins, four skills, and the checks that hold the whole thing together.
+
+| Whose work | What it is here | What this project changed |
+|---|---|---|
+| [Hermes Agent](https://github.com/NousResearch/hermes-agent), Nous Research | The agent: chat, tools, skills, plugins, the model router | One patch: launch settings read from a data file, the engine's own environment, and `/effort` as another name for `/reasoning` |
+| [Tandem.cpp](https://github.com/ewhacc/tandem.cpp) by ewhacc, a fork of [llama.cpp](https://github.com/ggml-org/llama.cpp) by Georgi Gerganov and contributors | The model engine, which keeps part of a large model on the CPU | Two small patches: a copy fallback for CUDA 12, and a guard in the expert cache |
+| [DeskDive](https://github.com/lymvista/DeskDive) by lymvista | Desktop control | Three patches, described in [docs/desktop-and-browser.md](docs/desktop-and-browser.md): steering from its on-screen bar, a clean end to a session, and an action that returns its screenshot |
+| [Playwright MCP](https://github.com/microsoft/playwright-mcp), Microsoft | Web pages, in a hidden browser | Nothing. The same page explains how it and DeskDive divide the work |
+| [Ponytail](https://github.com/DietrichGebert/ponytail) by DietrichGebert, [Superpowers](https://github.com/obra/superpowers) by obra, [Humanizer](https://github.com/blader/humanizer) by blader, [Caveman](https://github.com/JuliusBrussee/caveman) by Julius Brussee | Workflow add-ons | Superpowers: one line in an example that printed the whole environment is replaced. Humanizer: renamed `humanizer-upstream`, because Hermes ships a skill called `humanizer` |
+| Hermes's official plugins: `advanced-delegation`, `obsidian`, `agent-importers`, `bubblewrap`, `hermes-security` | Worker routes, vault access, importing another agent's setup, a sandbox, a security reviewer | Nothing |
+| [doublecheck](https://github.com/github/awesome-copilot/tree/main/skills/doublecheck), from GitHub's awesome-copilot | Fact checking | Nothing |
+| [research-hound](https://github.com/AlveeeRahman/research-hound), composed from [scientific-agent-skills](https://github.com/K-Dense-AI/scientific-agent-skills) by K-Dense AI; [agent-oracle](https://github.com/AlveeeRahman/agent-oracle), after [Agent-Skills-for-Context-Engineering](https://github.com/muratcankoylan/Agent-Skills-for-Context-Engineering) by Muratcan Koylan; [skill-vision](https://github.com/AlveeeRahman/skill-vision) | Research, agent design, skill checking | Nothing here; their own repositories say what they changed |
+| [pm-ba-claude-skills](https://github.com/luckybajaj22031996/pm-ba-claude-skills) by luckybajaj22031996 | Product and business-analysis documents | A note added to each for running outside claude.ai |
+| [avoid-ai-writing](https://github.com/conorbronsdon/avoid-ai-writing) by Conor Bronsdon | Finding and removing AI writing patterns | Nothing |
+| Document skills from [anthropics/skills](https://github.com/anthropics/skills); security skills from [openai/skills](https://github.com/openai/skills) | Word, PowerPoint and Excel files; threat models and security reviews | A note added to the document skills for running outside their sandbox |
+| Hermes's optional skills, among them `grill-me` after Matt Pocock's [grilling skill](https://github.com/mattpocock/skills) | A wiki, paper writing, a plan interview, structural code search | Nothing |
+| [planning-with-files](https://github.com/OthmanAdi/planning-with-files) by OthmanAdi; [hermes-lcm](https://github.com/stephenschoettler/hermes-lcm) by Stephen Schoettler and contributors, after the LCM paper by Ehrlich and Blackman | Optional plugins | Nothing |
+| [Agent-Reach](https://github.com/Panniantong/Agent-Reach) by Panniantong | The idea behind the `agent-reach` skill | Rewritten for Hermes's tools as a short skill; it ships in this repository |
+| [llmfit](https://github.com/AlexsJones/llmfit) by Alex Jones | Model suggestions for your hardware | Nothing |
+| [Qwen3-TTS](https://pypi.org/project/qwen-tts/) and the Qwen models, Alibaba; Nemotron speech recognition and NeMo Relay, NVIDIA, with ONNX packaging by Microsoft; [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and Whisper; Piper; KittenTTS | Speech, voice typing, the local trace log | Nothing |
+| The publishers of the model files in the catalogue, [Unsloth](https://huggingface.co/unsloth) among them | The models | Nothing. Each is pinned to a revision and checksum |
+
+Ideas taken from elsewhere:
+
+- **[Odysseus](https://github.com/odysseus-dev/odysseus)** showed that a model "cookbook" built on llmfit makes choosing a model approachable. The catalogue and `kit models` follow that example.
+- **Claude Code, Codex CLI, Gemini CLI, OpenCode and Open WebUI.** Their install scripts, release workflows and documentation were read before the one-line installer, `kit update`, `kit uninstall` and `kit report` were written. [docs/lifecycle.md](docs/lifecycle.md) is the result.
+- **Vangala, Adibifar, Gehani and Malik,** *AI-Generated Code Is Not Reproducible (Yet)*, [arXiv:2512.22387](https://arxiv.org/abs/2512.22387). Its test is the one this repository holds itself to: [docs/reproducibility.md](docs/reproducibility.md).
+- **OpenSSF Scorecard and Sigstore** for the repository's own checks and for release provenance.
+
+Most of the code in this repository was written by an AI coding agent (Claude, through Claude Code), directed and reviewed by the maintainer. The reproducibility page says what was done about the weaknesses that brings.
+
+If your work is used here and is not named, or is named wrongly, please open an issue.
 
 Third-party code is fetched from its own repository at install time and keeps its own licence: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Model weights are downloaded from their publishers and keep theirs; two catalogue entries are labelled by their publisher as uncensored and are never selected by default.

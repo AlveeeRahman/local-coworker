@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.0.1 - 2026-12-17
+
+Documentation only.
+
+- Acknowledgements in the README: whose work each part is, and what this project changed in it.
+- `docs/desktop-and-browser.md`: how Playwright and DeskDive divide the work, what the three DeskDive patches change and why, and the measurements behind the speed choices.
+
 ## 1.0.0 - 2026-12-17
 
 First release.
