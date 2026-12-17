@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <title>Hermes frontend smoke</title>
+  <h1>Counter</h1>
+  <output id="count" aria-live="polite">0</output>
+  <button id="increment" type="button">Increment</button>
+  <script type="module">
+    import { next } from './counter.mjs';
+    const count = document.querySelector('#count');
+    document.querySelector('#increment').addEventListener('click', () => {
+      count.value = next(Number(count.value));
+    });
+  </script>
+</html>

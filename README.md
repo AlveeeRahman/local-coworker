@@ -1,0 +1,178 @@
+# Local Coworker
+
+One script that installs a private AI coworker on your own machine: [Hermes Agent](https://github.com/NousResearch/hermes-agent) running local models, with project memory, a web browser, desktop control and voice. It reproduces a setup that was built and tested by hand on one workstation, so the next machine does not need the same week of work.
+
+**Linux x86_64 only for now.** macOS and Windows are not supported yet, and testers are wanted: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+This is an independent project. It is not made or endorsed by Nous Research; it installs their open-source agent and adds to it.
+
+## Install
+
+```bash
+git clone https://github.com/AlveeeRahman/local-coworker
+cd local-coworker
+./install.sh
+```
+
+The installer scans the machine, asks its questions on a full-screen terminal interface, shows the plan, and installs after you confirm. Pressing Enter at every question gives a working install on hardware that can run one of the tested models. It never runs `sudo`.
+
+```bash
+./install.sh --dry-run            # print every command and file, change nothing
+./install.sh --yes                # ask nothing, take every default
+./install.sh --answers my.json    # read the answers from a file (docs/answers.example.json)
+./install.sh --models-from ~/models   # link model files you already have instead of downloading
+./install.sh --ui plain           # numbered prompts; also: tui (default), dialog (whiptail), none
+```
+
+Everything goes into one folder (default `~/coworker`) plus five links in `~/.local/bin`: `coworker`, `hermes-coworker`, `hermes-loop`, `hermes-brain` and `kit`. A link that already belongs to another install is left alone.
+
+**Needs:** Python 3.9+, `git`, `curl`. An NVIDIA GPU with `cmake`, `gcc` and the CUDA toolkit (`nvcc`) to build the Tandem engine; Rust 1.89+ for desktop control. The installer names what is missing and how to get it.
+
+## What it asks
+
+| Step | Question | Default |
+|---|---|---|
+| Location | Install folder | `~/coworker` |
+| Models | Local models, cloud models, or both | Local |
+| | Engine: Tandem, or Hermes's own llama.cpp | Tandem, when it can be built |
+| | Which tested models | The ones recommended for this machine |
+| | Look for others | Only if nothing recommended fits |
+| | Read images and screenshots | Yes |
+| Cloud keys | Anthropic, OpenAI, OpenRouter, Gemini, Hugging Face token | None |
+| Tools | Memory, add-ons, browser | On |
+| | Desktop control, spoken replies, voice typing, trace log, start at login | Off |
+| Voice | Which voice speaks, which model listens | Qwen3-TTS, Nemotron |
+| Review | Install, change something, or cancel | |
+
+**Engine.** Tandem keeps a large model's experts in RAM and caches the busiest on the GPU, so a model bigger than the GPU still runs fast. Hermes's own llama.cpp needs nothing built and is best when the model fits on the GPU.
+
+**Finding other models.** Three ways: [llmfit](https://github.com/AlexsJones/llmfit) scores models for your hardware; Hugging Face's trending list, filtered to what fits; or a link you paste. A link can be a repository (`user/repo`), one file (`.../blob/main/model.gguf`), a folder (`.../tree/main/UD-IQ4_XS`) or `hf.co/user/repo:Q4_K_M`. The kit reads the file's header over the network, without downloading it, to tell what kind of model it is before judging the fit.
+
+**Keys** are written to `<install>/.env` with mode 600 and nowhere else.
+
+## Afterwards
+
+```bash
+coworker                        # open the chat
+kit doctor                      # what works, what does not, and the command that fixes it
+kit doctor --live               # also loads the default model and asks it to answer
+kit default <id> --effort low   # the default model and how hard it thinks
+kit add model                   # from the catalogue, or: kit add model hf.co/user/repo:Q4_K_M
+kit add desktop                 # also: browser, voice, listen, traces, addons, key, engine, service
+kit add listen --asr whisper-small    # a different recogniser; kit add voice --tts piper
+kit remove model <id>           # also: browser, desktop, voice
+kit models catalog              # the tested models, judged for this machine
+kit models llmfit [coding]      # llmfit's picks for this hardware
+kit models suggest [words]      # trending Hugging Face models that fit
+kit models inspect <link>       # size, type and verdict for a link, before downloading
+kit list                        # what the kit installed
+kit repin                       # after a `hermes update`: back to the tested version, patch re-applied
+kit adopt --root <folder>       # take over an install that was set up by hand
+```
+
+In the chat:
+
+| Command | Does |
+|---|---|
+| `/model` | Switch between installed models. One model is loaded at a time on a single GPU |
+| `/effort low` | How hard the model thinks: `none`, `low`, `medium`, `high`. Add `--global` to keep it. Same as Hermes's `/reasoning` |
+| `/voice on` | Voice typing, when it is installed |
+| `/goal <what done looks like>` | Keep working toward a goal for up to eight turns |
+
+A browser or desktop request is an ordinary message: "open example.com and tell me the heading", "open Files and go to Downloads". While the agent controls the desktop a bar appears at the top of the screen. Typing in the bar steers the task, moving the mouse or pressing a key takes control back, Stop ends it and removes the bar.
+
+## What gets installed
+
+| Part | What | Pinned by |
+|---|---|---|
+| Agent | Hermes Agent v1.0.4, with one patch (below) | commit, and a SHA-256 of its installer |
+| Engine | [Tandem.cpp](https://github.com/ewhacc/tandem.cpp) v0.7.2, built locally; or Hermes's own llama.cpp | commit |
+| Models | Your choice. Tested: Qwen4 35B-A3B, Qwen3.8 27B, GLM-5.3-Flash, Inkling 2 Mini, Muse Glimmer 30B | repository commit, size and SHA-256 per file |
+| Memory | Project Brain: Markdown notes in an Obsidian-style vault, searched with SQLite FTS5 | in this repository |
+| Browser | Playwright MCP 0.0.87, driving a browser already on the machine | npm lock file with integrity hashes |
+| Desktop | [DeskDive](https://github.com/lymvista/DeskDive) as an MCP server, with three patches proposed upstream ([#95](https://github.com/lymvista/DeskDive/pull/95), [#102](https://github.com/lymvista/DeskDive/issues/102)) | commit |
+| Spoken replies | Qwen3-TTS 1.7B on the CPU (default), or Piper, or KittenTTS | hash-locked packages; weights by commit and SHA-256 |
+| Voice typing | Nemotron streaming 0.6B on the CPU (default, English), or Whisper base to large-v3 turbo | hash-locked packages; model by commit and SHA-256 |
+| Add-ons | Ponytail, Superpowers, Humanizer, Caveman; Hermes's `advanced-delegation` and `obsidian` plugins | commit |
+| Model advice | [llmfit](https://github.com/AlexsJones/llmfit), only when you ask for suggestions | version (see SECURITY.md) |
+| Trace log | NVIDIA NeMo Relay, built into Hermes, writing to a local file | configuration only |
+
+`pins.json` and `locks/` hold every pin. Patches live in `patches/` and each is applied once. [SECURITY.md](SECURITY.md) says what is verified and what is not.
+
+The desktop-control patches ship with this project whatever happens upstream. When DeskDive releases a version that includes them, or changes the same code, the pin and the patches here are updated together and tested before they change.
+
+### Skills and plugins this project adds
+
+Three skills, two plugins. That is all; nothing from anyone's personal setup is included.
+
+| Name | Kind | What it does |
+|---|---|---|
+| `engineering-loop` | skill | Reproduce, change, verify, and leave evidence, without waiting for a prompt between steps |
+| `project-brain` | skill and plugin | Per-project memory: recalls relevant notes at the start of a turn, saves decisions on request |
+| `desktop-control` | skill and plugin | When to use the browser tools or the desktop tools, and how to act safely; keeps the desktop bar in step with the chat |
+
+### The Hermes patch
+
+Hermes starts only its own packaged engine and decides every model's launch settings in code. The patch adds three things:
+
+- `local_runtime.engine_binary`: run a locally built engine instead.
+- `runtimes/llamacpp/launch-profiles.json`: per-model launch settings as data (window, engine options, image projector). The kit writes this file. A profile applies only while the engine it was measured on is configured.
+- `/effort` as a second name for `/reasoning`.
+
+### Voice
+
+Speech and listening both run on the CPU, so they never compete with the chat model for the GPU.
+
+- **Listening** defaults to NVIDIA's Nemotron streaming model (ONNX, 730 MB). On the test host it transcribed a six-second clip in about two seconds, with punctuation. It is English only; choose a Whisper model for other languages.
+- **Text processing.** What you say is tidied before it becomes the message: spacing, capitals, and your own word list. Put one rule per line in `<install>/voice-dictionary.txt`, for example `desk dive => DeskDive`. Spoken commands ("new line", "comma") are available with `--commands` on the transcriber.
+- **Speaking** defaults to Qwen3-TTS, which copies a voice from a short clip you record. Piper and KittenTTS are much lighter.
+
+### Speed verdicts
+
+Before a download only the file size is known, so the verdict is coarse: *fits on the GPU*, *runs with part on the CPU*, *larger than memory*, or *does not fit*. `profiles/` holds settings measured on real hardware; on a matching machine they are used as they are. On any other machine the kit writes an estimate, marks it as one, and `kit doctor` lists it until it has been checked.
+
+### What was measured
+
+On the test host, one browser task (open a page, click a link, report the heading) took 100 s on Qwen3.8 27B before tuning, 75 s after, and 17 to 25 s on Qwen4 35B-A3B at low reasoning. The tools took about a second of each run; the model took the rest. That is why the installer prefers Qwen4 on hardware that can run it and sets it to think briefly. `overlay/checks/speed/` has the scripts.
+
+## What has been tested, and what has not
+
+On one host (Ryzen 9 9950X, 60 GiB RAM, RTX 4000 Ada 20 GiB, Ubuntu 24.04, X11):
+
+- The unit tests, including hostile inputs: `python3 -m unittest discover -s tests`.
+- The full-screen interface driven through a pseudo-terminal with real key presses: `python3 tests/drive_tui.py`.
+- A full `--dry-run` through every way of asking questions.
+- `kit models verify`: all seven catalogue models match Hugging Face by repository, file path and byte size.
+- `kit doctor` against the hand-built install this kit was extracted from.
+- These stages run for real: models (linking existing files), keys, roles, overlay, voice typing, trace log. The launch profile the kit wrote equals the hand-built one, and voice typing transcribed recordings correctly through Hermes.
+- Every patch applies to a clean checkout at its pinned commit.
+
+CI runs the unit tests on Python 3.9, 3.12 and 3.13, the dry runs, and a real install on a clean machine with no GPU: see the Actions tab for its current state.
+
+Not tested:
+
+- **A complete local-model install on a clean machine.** The engine build, desktop-control build and model downloads have only been dry-run outside the machine they were developed on. Expect to fix something the first time.
+- Any GPU other than the RTX 4000 Ada, any AMD or Intel GPU, Wayland, macOS, Windows.
+- The spoken-replies stage and the add-ons stage as the kit runs them.
+- Voice typing from a live microphone. Recorded audio was transcribed; `/voice on` in the chat was not exercised.
+- Models found through llmfit or Hugging Face: the kit checks that they fit and have a chat template, not that they call tools well.
+
+## Layout
+
+```
+install.sh          entry point
+kit.sh              the `kit` command
+kit/                the installer (Python, standard library only)
+pins.json           every upstream version and checksum
+locks/              hash-locked npm and Python dependency sets
+catalog/models.json tested models
+profiles/           measured launch settings, one file per hardware
+patches/            hermes-agent, tandem.cpp, deskdive
+overlay/            launchers, plugins, skills and checks copied into the install
+tests/              unit tests and the interface driver
+docs/               answers file example
+```
+
+Why Python's standard library and not TypeScript or Rust: an installer has to run before anything is installed. A Node interface would need Node first; a Rust one would need a compiler, or prebuilt binaries and a signing pipeline. Python 3 with `curses` is already on the machines this targets.
+
+Third-party code is fetched from its own repository at install time and keeps its own licence: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Model weights are downloaded from their publishers and keep theirs; two catalogue entries are labelled by their publisher as uncensored and are never selected by default.

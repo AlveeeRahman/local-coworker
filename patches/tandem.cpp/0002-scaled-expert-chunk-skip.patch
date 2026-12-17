@@ -1,0 +1,17 @@
+diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
+index f20921c17..b88ee02ad 100644
+--- a/src/llama-moe-cache.cpp
++++ b/src/llama-moe-cache.cpp
+@@ -9008,6 +9008,12 @@ llama_moe_chunks::llama_moe_chunks(const llama_model & model, const std::vector<
+             if (!llama_moe_cache_is_host_weight(w) || w->data == nullptr || !ggml_is_quantized(w->type) || w->ne[2] < n) {
+                 continue;
+             }
++            // NVFP4 and other scaled expert weights abort inside ggml_mul_mat_id.
++            // The chunk probe uses that unscaled op, so leave those tensors unchunked.
++            if (ggml_needs_scale(w->type)) {
++                n_skip++;
++                continue;
++            }
+             std::vector<ggml_tensor *> chunks;
+             for (int32_t k = 0; k < n; ++k) {
+                 const int64_t e0 = w->ne[2]*k/n, e1 = w->ne[2]*(k + 1)/n;

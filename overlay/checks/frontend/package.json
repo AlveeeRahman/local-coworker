@@ -1,0 +1,9 @@
+{
+  "name": "hermes-frontend-smoke",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "build": "node --check counter.mjs && node -e \"require('node:fs').cpSync('index.html', 'dist/index.html'); require('node:fs').cpSync('counter.mjs', 'dist/counter.mjs')\""
+  }
+}

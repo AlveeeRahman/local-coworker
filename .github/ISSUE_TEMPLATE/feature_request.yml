@@ -1,0 +1,21 @@
+name: Feature request
+description: Something the installer or the installed setup should do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should happen
+      description: For a new model, engine or tool, say where it comes from and how it would be pinned.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today instead

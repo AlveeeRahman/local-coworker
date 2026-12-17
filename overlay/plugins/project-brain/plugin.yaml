@@ -1,0 +1,6 @@
+name: project-brain
+version: 1.0.0
+kind: standalone
+description: Project-scoped local Obsidian recall and a bridge for Hermes memory writes.
+provides_hooks:
+  - pre_llm_call

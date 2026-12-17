@@ -1,0 +1,470 @@
+diff --git a/hermes_cli/commands.py b/hermes_cli/commands.py
+index 2e3d81d963..744d761c26 100644
+--- a/hermes_cli/commands.py
++++ b/hermes_cli/commands.py
+@@ -214,7 +214,7 @@ COMMAND_REGISTRY: list[CommandDef] = [
+                "Configuration", args_hint="[manual|smart|off]",
+                subcommands=("manual", "smart", "off")),
+     CommandDef("reasoning", "Manage reasoning effort and display", "Configuration",
+-               args_hint="[level|show|hide|full|clamp] [--global]",
++               aliases=("effort",), args_hint="[level|show|hide|full|clamp] [--global]",
+                subcommands=("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "show", "hide", "on", "off", "full", "clamp", "--global")),
+     CommandDef("fast", "Fast mode — OpenAI Priority Processing / Anthropic Fast Mode (normal/fast/auto/cold/ultrafast)", "Configuration",
+                args_hint="[normal|fast|auto|cold|ultrafast|status] [--global]",
+diff --git a/hermes_cli/config_defaults.py b/hermes_cli/config_defaults.py
+index 0dc83d8aa3..b85124206d 100644
+--- a/hermes_cli/config_defaults.py
++++ b/hermes_cli/config_defaults.py
+@@ -2647,6 +2647,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
+         # auto = CUDA on NVIDIA, Metal on macOS, Vulkan on other GPUs, else CPU. Explicit:
+         # cuda|metal|vulkan|hip|cpu.
+         "backend": "auto",
++        # Optional local llama-server. When set and the file exists, the managed router
++        # launches this binary instead of the pinned PM engine. Empty keeps the PM build.
++        "engine_binary": "",
++        "engine_backend": "cuda",
++        "engine_tag": "local",
+         "models_max": 4,  # Router process: how many models may be resident at once.
+         "port": 0,  # Port for the managed server. 0 = pick a free port at spawn.
+         # Extra ports detection probes for an external llama-server (besides 8080).
+diff --git a/hermes_cli/local_runtime/binaries.py b/hermes_cli/local_runtime/binaries.py
+index 3fc13ca059..221c2d7927 100644
+--- a/hermes_cli/local_runtime/binaries.py
++++ b/hermes_cli/local_runtime/binaries.py
+@@ -144,8 +144,33 @@ def _installed(candidates: tuple[str, ...], allow_outdated: bool) -> Engine | No
+     return None
+ 
+ 
++def configured_engine() -> Engine | None:
++    """A local engine binary named by ``local_runtime.engine_binary``, or None.
++
++    The pinned PM builds stay installed. This override is how a machine can run a CUDA
++    server the pinned package cannot load, such as the Tandem CUDA 12.8 build on a driver
++    that does not support the pinned CUDA 13 binary.
++    """
++    from hermes_cli.config import load_config_readonly
++
++    section = load_config_readonly().get("local_runtime") or {}
++    raw = str(section.get("engine_binary") or "").strip()
++    if not raw:
++        return None
++    binary = Path(raw).expanduser()
++    if not binary.is_file():
++        logger.warning("local runtime engine_binary is missing: %s", binary)
++        return None
++    backend = str(section.get("engine_backend") or "cuda").strip() or "cuda"
++    tag = str(section.get("engine_tag") or "local").strip() or "local"
++    return Engine(backend, tag, binary)
++
++
+ def installed_engine(backend: str = "auto", *, allow_outdated: bool = True) -> Engine | None:
+     """Boot may retain a prior PM pin and moves a pre-PM engine into PM's store once; it never downloads."""
++    override = configured_engine()
++    if override is not None:
++        return override
+     vendor = None
+     if backend == "auto":
+         from hermes_cli.local_runtime.bootstrap import _detect_gpu_vendor
+diff --git a/hermes_cli/local_runtime/capabilities.py b/hermes_cli/local_runtime/capabilities.py
+index 77198db472..37141e2ebb 100644
+--- a/hermes_cli/local_runtime/capabilities.py
++++ b/hermes_cli/local_runtime/capabilities.py
+@@ -10,10 +10,12 @@ from __future__ import annotations
+ 
+ from contextlib import suppress
+ import logging
++from pathlib import Path
+ 
+ logger = logging.getLogger(__name__)
+ 
+ from hermes_cli.local_runtime.endpoint import LLAMACPP_ALIASES as _LLAMACPP_ALIASES
++from hermes_cli.local_runtime.presets import read_preset_decisions
+ 
+ # Image formats the managed server's decoder actually handles. llama.cpp decodes with stb_image:
+ # PNG/JPEG/GIF/BMP yes, WebP NO — and a WebP part fails SILENTLY (no HTTP error, no log line; the
+@@ -96,7 +98,11 @@ def managed_model_supports_vision(model_id: str) -> bool | None:
+         # model downloaded before its mmproj (partial delete, old layout) genuinely cannot see.
+         entry = entry_for_model(model_id)
+         if entry is None:
+-            return None
++            # A model the catalog does not list still sees when its launch preset
++            # names a projector that is on disk. No projector there: unknown.
++            preset = read_preset_decisions().get(model_id)
++            projector = (preset.keys or {}).get("mmproj") if preset is not None else None
++            return Path(projector).exists() if projector else None
+         return (entry.mmproj is not None
+                 and (assets_dir() / entry.mmproj.local_name).exists())
+     return None
+diff --git a/hermes_cli/local_runtime/devices.py b/hermes_cli/local_runtime/devices.py
+index 1982928727..1359e7dd1a 100644
+--- a/hermes_cli/local_runtime/devices.py
++++ b/hermes_cli/local_runtime/devices.py
+@@ -52,7 +52,22 @@ def _read_devices(directory: Path, backend: str) -> list[dict]:
+         core = ctypes.CDLL(str(_library(directory, "ggml")), mode=ctypes.RTLD_GLOBAL)
+         core.ggml_backend_load.argtypes = [ctypes.c_char_p]
+         core.ggml_backend_load.restype = ctypes.c_void_p
+-        registry = core.ggml_backend_load(os.fsencode(_library(directory, f"ggml-{backend}")))
++        backend_path = _library(directory, f"ggml-{backend}")
++        cuda_library = None
++        registry = None
++        if backend == "cuda" and backend_path.is_file():
++            cuda_library = ctypes.CDLL(str(backend_path), mode=ctypes.RTLD_GLOBAL)
++            # Builds without GGML_BACKEND_DL export ggml_backend_cuda_reg instead of
++            # the dynamic-load entry point ggml_backend_init. Tandem's CUDA library
++            # is that shape, and the probe still has to read this engine directory.
++            if getattr(cuda_library, "ggml_backend_init", None) is None:
++                register = getattr(cuda_library, "ggml_backend_cuda_reg", None)
++                if register is not None:
++                    register.argtypes = []
++                    register.restype = ctypes.c_void_p
++                    registry = register()
++        if not registry:
++            registry = core.ggml_backend_load(os.fsencode(backend_path))
+         if not registry:
+             return []
+         signatures = {
+diff --git a/hermes_cli/local_runtime/presets.py b/hermes_cli/local_runtime/presets.py
+index 832bbe33e1..1d41719d3a 100644
+--- a/hermes_cli/local_runtime/presets.py
++++ b/hermes_cli/local_runtime/presets.py
+@@ -9,6 +9,7 @@ import logging
+ from dataclasses import dataclass, replace
+ from pathlib import Path
+ 
++from hermes_cli.local_runtime.catalog import entry_for_model
+ from hermes_cli.local_runtime.context_policy import (
+     RUNTIME_OVERHEAD_BYTES, fit_to_free_memory, launch_args, plan_launch, ub_logits_bytes)
+ from hermes_cli.local_runtime.estimator import (
+@@ -17,6 +18,10 @@ from hermes_cli.local_runtime.gguf import model_id_from_stem, read_gguf_header
+ 
+ logger = logging.getLogger(__name__)
+ 
++# Launch policy for a locally built engine is data, not code: a JSON file the
++# installer writes from measurements on this machine. See load_launch_profiles.
++LAUNCH_PROFILES_FILE = "launch-profiles.json"
++
+ # args list -> INI keys. Flags the policy owns; everything else stays out of the preset.
+ _FLAG_TO_KEY = {
+     "-c": "ctx-size", "-b": "batch-size", "-ub": "ubatch-size",
+@@ -163,6 +168,75 @@ def _dflash_plan(entry, profile, budget: HardwareBudget, live: HardwareBudget |
+     return plan
+ 
+ 
++def load_launch_profiles(root: Path | None = None) -> dict:
++    """Measured launch profiles for the configured local engine, or ``{}``.
++
++    ``root`` is the runtime directory to read from; the default is this install's.
++
++    ``runtimes/llamacpp/launch-profiles.json`` holds one entry per model id: the
++    window that passed a retrieval test on this machine, the preset keys that run
++    used, and an optional projector file name. It applies only while
++    ``local_runtime.engine_binary`` names an engine whose tag equals the file's
++    ``engine.tag``: the keys are that engine's options, and the stock engine
++    rejects some of them. Without a matching engine every model gets the stock
++    policy.
++    """
++    from hermes_cli.local_runtime.binaries import configured_engine, runtimes_root
++
++    path = (root if root is not None else runtimes_root()) / LAUNCH_PROFILES_FILE
++    try:
++        data = json.loads(path.read_text(encoding="utf-8"))
++    except FileNotFoundError:
++        return {}
++    except (OSError, ValueError) as exc:
++        logger.warning("launch profiles unreadable (%s): %s", path, exc)
++        return {}
++    if not isinstance(data, dict) or not isinstance(data.get("models"), dict):
++        logger.warning("launch profiles ignored (%s): no models table", path)
++        return {}
++    engine = configured_engine()
++    wanted = str((data.get("engine") or {}).get("tag") or "")
++    if engine is None or not wanted or engine.tag != wanted:
++        return {}
++    return data
++
++
++def tandem_preset(gguf: Path, header, entry=None) -> PresetEntry | None:
++    """Launch policy from this machine's measured profile, when the model has one.
++
++    The stock physics check prices every weight as resident in VRAM plus RAM. A
++    mixture-of-experts model run with expert offload, or one read through mmap
++    because it is larger than RAM, does not fit that model, so its measured
++    profile replaces the stock plan.
++
++    ``entry`` is the model's catalog entry, when it has one. The projector named
++    by the profile, else by the catalog entry, is loaded when the file is under
++    models/assets, which is what lets the model read images.
++    """
++    from hermes_cli.local_runtime.bootstrap import assets_dir
++
++    model_id = model_id_from_stem(gguf.stem)
++    profile = load_launch_profiles().get("models", {}).get(model_id)
++    if not isinstance(profile, dict):
++        return None
++    try:
++        window = int(profile["window"])
++        preset = {str(key): str(value) for key, value in dict(profile["preset"]).items()}
++    except (KeyError, TypeError, ValueError) as exc:
++        logger.warning("launch profile for %s ignored: %s", model_id, exc)
++        return None
++    if window <= 0:
++        return None
++    keys = {"model": str(gguf), "ctx-size": str(window), **preset}
++    name = profile.get("projector")
++    projector = assets_dir() / str(name) if name else None
++    if projector is None or not projector.exists():
++        projector = _asset_path(entry.mmproj) if entry is not None else None
++    if projector is not None:
++        keys["mmproj"] = str(projector)
++    return PresetEntry(model_id, window, spilled=bool(profile.get("spilled", True)), keys=keys)
++
++
+ def preset_for_model(gguf: Path, budget: HardwareBudget,
+                      mtp_capable: set[str], *, requested_window: int | None = None,
+                      live: HardwareBudget | None = None, residents: int = 1,
+@@ -175,12 +249,14 @@ def preset_for_model(gguf: Path, budget: HardwareBudget,
+     ``engine_tag`` is the installed llama.cpp release; without it no draft that needs a minimum
+     release runs.
+     """
+-    from hermes_cli.local_runtime.catalog import entry_for_model
+     from hermes_cli.local_runtime.growth import load_window_overrides
+ 
+     model_id = model_id_from_stem(gguf.stem)
+     try:
+         header = read_gguf_header(gguf)
++        tandem = tandem_preset(gguf, header, entry_for_model(model_id))
++        if tandem is not None:
++            return tandem
+         profile = as_loaded(profile_from_gguf(header), budget)
+     except (ValueError, OSError) as exc:
+         logger.warning("preset skip %s: %s", gguf.name, exc)
+diff --git a/hermes_cli/local_runtime/processes.py b/hermes_cli/local_runtime/processes.py
+index f54cfff53f..d31f023eb6 100644
+--- a/hermes_cli/local_runtime/processes.py
++++ b/hermes_cli/local_runtime/processes.py
+@@ -90,7 +90,8 @@ class _WindowsJob:
+ _CREDENTIAL_ENV_MARKERS = ("_API_KEY", "_TOKEN", "_SECRET", "PASSWORD", "_CREDENTIALS")
+ 
+ 
+-def server_child_env(base_env: Mapping[str, str]) -> dict[str, str]:
++def server_child_env(base_env: Mapping[str, str],
++                     router_env: Mapping[str, object] | None = None) -> dict[str, str]:
+     """Return the environment a native inference child (llama-server) gets.
+ 
+     Provider and tool credentials never belong in a native child that talks to nobody but
+@@ -101,10 +102,17 @@ def server_child_env(base_env: Mapping[str, str]) -> dict[str, str]:
+     the llama-server supervisor only: spawn_server is also the generic bounded-probe spawner
+     (git / PowerShell / update probes), whose children legitimately need GH_TOKEN, HF_TOKEN, …
+     """
+-    return {
++    env = {
+         key: value for key, value in base_env.items()
+         if not any(marker in key.upper() for marker in _CREDENTIAL_ENV_MARKERS)
+     }
++    # ``router_env`` comes from a measured launch profile and names engine variables for
++    # the router and its model children (Tandem's expert arena, for one). The caller's own
++    # environment wins, and a profile can never add a credential-shaped name.
++    for name, value in dict(router_env or {}).items():
++        if not any(marker in str(name).upper() for marker in _CREDENTIAL_ENV_MARKERS):
++            env.setdefault(str(name), str(value))
++    return env
+ 
+ 
+ def spawn_server(cmd, *, owned: bool = False, **kwargs) -> tuple[subprocess.Popen, _WindowsJob | None]:
+diff --git a/hermes_cli/local_runtime/supervisor.py b/hermes_cli/local_runtime/supervisor.py
+index 4e9110d9dc..a3d2171e62 100644
+--- a/hermes_cli/local_runtime/supervisor.py
++++ b/hermes_cli/local_runtime/supervisor.py
+@@ -124,6 +124,26 @@ def _direct_io_args(executable: Path) -> tuple[str, ...]:
+     return ("-dio",) if "--direct-io" in help_text else ()
+ 
+ 
++def _router_load_args(executable: Path) -> tuple[str, ...]:
++    """Router CLI load flags are copied onto every child and override the model preset.
++
++    The Tandem override needs per-model load modes: GLM must mmap because its weights
++    exceed RAM, and Qwen4 was measured with load-mode none. Leave the router flag off
++    for that binary so the generated preset can set it.
++    """
++    from hermes_cli.local_runtime.binaries import configured_engine
++
++    override = configured_engine()
++    if override is not None:
++        try:
++            same = Path(override.binary).resolve() == Path(executable).resolve()
++        except OSError:
++            same = Path(override.binary) == Path(executable)
++        if same:
++            return ()
++    return _direct_io_args(executable)
++
++
+ def _api_key_file_supported(executable: Path) -> bool:
+     """Older pinned builds predate --api-key-file; a failed probe falls back to argv.
+ 
+@@ -240,7 +260,7 @@ class LlamaServerSupervisor:
+             "--jinja",
+             # Direct I/O on model load bypasses the page cache so a multi-GB load doesn't evict
+             # half the OS cache — measured faster on NVMe, and our router bounces reload often.
+-            *_direct_io_args(exe),
++            *_router_load_args(exe),
+         ]
+         if self.preset_path and self.preset_path.exists():
+             cmd += ["--models-preset", str(self.preset_path)]
+@@ -256,8 +276,11 @@ class LlamaServerSupervisor:
+         self._log_handle.flush()
+         # list-args, never a shell: spaced paths (user homes) must survive. owned: the router
+         # tree dies with this process on every OS, however this process dies (#126631).
++        from hermes_cli.local_runtime.presets import load_launch_profiles
++
++        router_env = load_launch_profiles(runtimes_root()).get("router_env")
+         self.proc, self._job = spawn_server(cmd, owned=True, stdout=self._log_handle, stderr=subprocess.STDOUT,
+-                                             cwd=str(exe.parent), env=server_child_env(os.environ))
++                                             cwd=str(exe.parent), env=server_child_env(os.environ, router_env))
+         logger.info("llama-server router spawned pid=%s port=%s", self.proc.pid, self.port)
+         # State goes down at SPAWN, not after health: endpoint resolution treats a
+         # live-pid-but-not-yet-healthy server as "starting" rather than "unconfigured", so a
+diff --git a/tests/hermes_cli/test_local_runtime_child_env.py b/tests/hermes_cli/test_local_runtime_child_env.py
+index 2a8eda188e..335646d73d 100644
+--- a/tests/hermes_cli/test_local_runtime_child_env.py
++++ b/tests/hermes_cli/test_local_runtime_child_env.py
+@@ -55,3 +55,33 @@ def test_server_child_env_is_case_insensitive_and_pure():
+     base = {"openai_api_key": "k", "Path": "C:\\x", "GITHUB_TOKEN": "g", "HSA_OVERRIDE_GFX_VERSION": "11"}
+     assert server_child_env(base) == {"Path": "C:\\x", "HSA_OVERRIDE_GFX_VERSION": "11"}
+     assert base["openai_api_key"] == "k"  # input untouched
++
++
++def test_server_child_env_adds_the_launch_profiles_engine_variables():
++    """A measured profile names engine variables. The caller's own value wins, and a profile
++    can never smuggle a credential into the server's environment."""
++    router_env = {"LLAMA_MOE_ARENA_RESERVE_MIB": 12288, "LLAMA_MOE_TUNE_FILE": "0", "OPENAI_API_KEY": "leak"}
++    assert server_child_env({"LLAMA_MOE_TUNE_FILE": "1"}, router_env) == {
++        "LLAMA_MOE_TUNE_FILE": "1", "LLAMA_MOE_ARENA_RESERVE_MIB": "12288"}
++
++
++def test_supervisor_passes_the_profiles_engine_variables_to_the_router(tmp_path, monkeypatch):
++    runtime = tmp_path / "runtime"
++    runtime.mkdir()
++    (runtime / "launch-profiles.json").write_text(
++        '{"engine": {"tag": "t1"}, "router_env": {"LLAMA_MOE_TUNE_FILE": "0"}, "models": {}}')
++    monkeypatch.setattr(supervisor, "runtimes_root", lambda: runtime)
++    monkeypatch.setattr(supervisor, "_direct_io_args", lambda exe: [])
++    monkeypatch.setattr("hermes_cli.local_runtime.binaries.configured_engine",
++                        lambda: SimpleNamespace(tag="t1", binary=tmp_path / "engine" / "llama-server"))
++    spawns = []
++    monkeypatch.setattr(supervisor, "spawn_server", lambda argv, **kwargs: (
++        spawns.append(kwargs) or SimpleNamespace(pid=123, poll=lambda: 0), None,
++    ))
++    sup = supervisor.LlamaServerSupervisor(tmp_path / "engine" / "llama-server", tmp_path / "models", port=19003)
++    monkeypatch.setattr(sup, "_write_state", lambda: None)
++    try:
++        sup._spawn()
++    finally:
++        sup.stop()
++    assert spawns[0]["env"]["LLAMA_MOE_TUNE_FILE"] == "0"
+diff --git a/tests/hermes_cli/test_local_runtime_launch_profiles.py b/tests/hermes_cli/test_local_runtime_launch_profiles.py
+new file mode 100644
+index 0000000000..54eabaa16f
+--- /dev/null
++++ b/tests/hermes_cli/test_local_runtime_launch_profiles.py
+@@ -0,0 +1,79 @@
++"""Launch profiles: measured per-model launch policy read from a JSON file."""
++
++import json
++from types import SimpleNamespace
++
++import pytest
++
++from hermes_cli.local_runtime import presets
++
++
++@pytest.fixture
++def home(tmp_path, monkeypatch):
++    runtimes = tmp_path / "runtimes" / "llamacpp"
++    assets = tmp_path / "models" / "assets"
++    runtimes.mkdir(parents=True)
++    assets.mkdir(parents=True)
++    monkeypatch.setattr("hermes_cli.local_runtime.binaries.runtimes_root", lambda: runtimes)
++    monkeypatch.setattr("hermes_cli.local_runtime.bootstrap.assets_dir", lambda: assets)
++    monkeypatch.setattr("hermes_cli.local_runtime.binaries.configured_engine",
++                        lambda: SimpleNamespace(tag="b13042"))
++    return SimpleNamespace(runtimes=runtimes, assets=assets, root=tmp_path)
++
++
++def _write(home, **overrides):
++    doc = {
++        "schema": 1,
++        "engine": {"name": "tandem.cpp", "tag": "b13042"},
++        "router_env": {"LLAMA_MOE_TUNE_FILE": "0"},
++        "models": {"Big-Model-Q4": {
++            "window": 272000, "projector": "mmproj-Big.gguf",
++            "preset": {"n-gpu-layers": "99", "cpu-moe": "true", "parallel": 1}}},
++    }
++    doc.update(overrides)
++    (home.runtimes / presets.LAUNCH_PROFILES_FILE).write_text(json.dumps(doc))
++
++
++def test_profile_becomes_the_models_preset_in_file_order(home):
++    _write(home)
++    (home.assets / "mmproj-Big.gguf").write_text("x")
++    gguf = home.root / "Big-Model-Q4.gguf"
++    entry = presets.tandem_preset(gguf, header=None)
++    assert entry.window == 272000 and entry.spilled is True
++    assert list(entry.keys.items()) == [
++        ("model", str(gguf)), ("ctx-size", "272000"), ("n-gpu-layers", "99"),
++        ("cpu-moe", "true"), ("parallel", "1"), ("mmproj", str(home.assets / "mmproj-Big.gguf"))]
++
++
++def test_missing_projector_file_leaves_the_model_text_only(home):
++    _write(home)
++    entry = presets.tandem_preset(home.root / "Big-Model-Q4.gguf", header=None)
++    assert "mmproj" not in entry.keys
++
++
++def test_a_model_without_a_profile_gets_the_stock_policy(home):
++    _write(home)
++    assert presets.tandem_preset(home.root / "Other-Model.gguf", header=None) is None
++
++
++@pytest.mark.parametrize("engine", [None, SimpleNamespace(tag="b12969")])
++def test_profiles_apply_only_to_the_engine_they_were_measured_on(home, monkeypatch, engine):
++    _write(home)
++    monkeypatch.setattr("hermes_cli.local_runtime.binaries.configured_engine", lambda: engine)
++    assert presets.load_launch_profiles() == {}
++    assert presets.tandem_preset(home.root / "Big-Model-Q4.gguf", header=None) is None
++
++
++@pytest.mark.parametrize("text", ["", "{not json", "[]", '{"engine": {"tag": "b13042"}}'])
++def test_a_broken_file_is_ignored(home, text):
++    (home.runtimes / presets.LAUNCH_PROFILES_FILE).write_text(text)
++    assert presets.load_launch_profiles() == {}
++
++
++def test_no_file_means_no_profiles(home):
++    assert presets.load_launch_profiles() == {}
++
++
++def test_a_profile_without_a_window_is_ignored(home):
++    _write(home, models={"Big-Model-Q4": {"preset": {}}})
++    assert presets.tandem_preset(home.root / "Big-Model-Q4.gguf", header=None) is None
+diff --git a/tests/hermes_cli/test_local_runtime_load_mode.py b/tests/hermes_cli/test_local_runtime_load_mode.py
+index a8ffbec6cd..43d3a69ae0 100644
+--- a/tests/hermes_cli/test_local_runtime_load_mode.py
++++ b/tests/hermes_cli/test_local_runtime_load_mode.py
+@@ -72,3 +72,16 @@ def test_engine_without_direct_io_uses_its_supported_defaults(tmp_path, monkeypa
+     monkeypatch.setattr(supervisor.subprocess, "run", lambda argv, **kwargs:
+                         subprocess.CompletedProcess(argv, 0, "--model FILE", ""))
+     assert supervisor._direct_io_args(tmp_path / "llama-server") == ()
++
++
++def test_tandem_override_leaves_load_mode_to_the_model_preset(tmp_path, monkeypatch):
++    executable = tmp_path / "engine" / "llama-server"
++    executable.parent.mkdir()
++    executable.write_text("")
++    monkeypatch.setattr(
++        "hermes_cli.local_runtime.binaries.configured_engine",
++        lambda: SimpleNamespace(binary=executable),
++    )
++    monkeypatch.setattr(supervisor, "_direct_io_args", lambda exe: ("--load-mode", "dio"))
++    assert supervisor._router_load_args(executable) == ()
++    assert supervisor._router_load_args(tmp_path / "other-llama-server") == ("--load-mode", "dio")

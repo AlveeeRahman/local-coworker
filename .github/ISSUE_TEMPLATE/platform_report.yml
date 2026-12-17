@@ -1,0 +1,38 @@
+name: Platform test report
+description: You ran the installer on hardware or a system the project has not been tested on.
+labels: [platform]
+body:
+  - type: input
+    id: platform
+    attributes:
+      label: System
+      description: For example "Ubuntu 22.04, RTX 3060 12 GB, 32 GB RAM, X11" or "macOS 15, M3 Pro 36 GB".
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: How far did it get?
+      options:
+        - The installer refused to start
+        - The dry run finished
+        - The install finished and `kit doctor` passes
+        - The install stopped part way
+        - Installed, but something does not work
+    validations:
+      required: true
+  - type: textarea
+    id: dry
+    attributes:
+      label: Output of `./install.sh --dry-run`
+      description: This changes nothing and shows what the kit decided for your machine.
+      render: text
+  - type: textarea
+    id: probe
+    attributes:
+      label: Output of `./kit.sh probe --json`
+      render: json
+  - type: textarea
+    id: notes
+    attributes:
+      label: What you expected, what happened, and anything you had to fix by hand

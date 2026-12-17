@@ -1,0 +1,1164 @@
+diff --git a/README.md b/README.md
+index ec4d6d4..2fb3ddb 100644
+--- a/README.md
++++ b/README.md
+@@ -205,7 +205,7 @@ No. While OpenAI Skydive requires the macOS ChatGPT desktop app and a ChatGPT Pr
+ On an i9-14900KF and RTX 4090 running Linux X11, 1080p screen capture takes `5.74 ms` p50, OS window-focus checks take `2.3 us`, full 20-step GUI control loops run at `49.32 ms` per step (~20 actions/sec), Dexter-1-0.8B pointer steps run in `24.83 ms` (~40 steps/sec), and HUD `Stop` acknowledgement completes in `10.74 ms`.
+ 
+ **How does DeskDive handle safety and MCP integration?**
+-Moving the physical mouse past the deadband or pressing any key pauses execution immediately, pressing `Escape` twice or clicking `Stop` halts the session, and destructive actions freeze in `Reviewing` until you physically click `Confirm` on the local desktop overlay (MCP calls cannot clear `Reviewing`). In `deskdive mcp`, a command typed in the HUD is kept for the client: `session_status` includes `hud_command`, and `session_take_command` returns it and clears it. The HUD does not send that command to DeskDive's own brain. Run `deskdive mcp --print-config` or point your coding agent at [`skills/deskdive/SKILL.md`](skills/deskdive/SKILL.md) to connect Claude Code, Codex, Cursor, or OpenCode without changing existing provider configs.
++Moving the physical mouse past the deadband or pressing any key pauses execution immediately, pressing `Escape` twice or clicking `Stop` halts the session, and destructive actions freeze in `Reviewing` until you physically click `Confirm` on the local desktop overlay (MCP calls cannot clear `Reviewing`). In `deskdive mcp`, a command typed in the HUD is kept for the client: `session_status` includes `hud_command`, and `session_take_command` returns it and clears it. The HUD does not send that command to DeskDive's own brain. While the client works on it the Pill reads `Working`; the client calls `session_finish` at the end of its turn, which also returns a running session to ready so the user's next key press is not read as a takeover. `desktop_act` accepts `observe` (`true` or capture options) and then returns the frame taken after the action, saving a `desktop_observe` round trip. `deskdive mcp --hud auto` keeps the HUD off screen until a tool uses the desktop and removes it again on `Stop`. Run `deskdive mcp --print-config` or point your coding agent at [`skills/deskdive/SKILL.md`](skills/deskdive/SKILL.md) to connect Claude Code, Codex, Cursor, or OpenCode without changing existing provider configs.
+ 
+ ---
+ 
+diff --git a/src/control/mod.rs b/src/control/mod.rs
+index cfe8e33..dc07505 100644
+--- a/src/control/mod.rs
++++ b/src/control/mod.rs
+@@ -184,6 +184,12 @@ pub struct ControlStatus {
+     /// with `session_take_command`. Absent when nothing is waiting.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub hud_command: Option<String>,
++    /// The client took a HUD command and has not called `session_finish` yet.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub client_busy: bool,
++    /// The HUD is off screen: nothing has used the desktop yet, or the session was stopped.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub hud_hidden: bool,
+ }
+ 
+ #[derive(Clone, Debug)]
+@@ -195,6 +201,9 @@ pub struct ControlConfig {
+     pub capture: CaptureRequest,
+     /// MCP host mode: a HUD command is stored for the host instead of opening the brain.
+     pub hud_handoff: bool,
++    /// Keep the HUD off screen until a request uses the desktop, and take it
++    /// away again when the session is stopped.
++    pub hud_auto: bool,
+ }
+ 
+ impl Default for ControlConfig {
+@@ -215,6 +224,7 @@ impl Default for ControlConfig {
+             ),
+             capture: CaptureRequest::default(),
+             hud_handoff: false,
++            hud_auto: false,
+         }
+     }
+ }
+@@ -261,6 +271,7 @@ enum Control {
+     BeginEdit(Reply<()>),
+     Resume(Reply<()>),
+     TakeCommand(Reply<Option<String>>),
++    Finish(Reply<()>),
+ }
+ 
+ enum Request {
+@@ -295,6 +306,8 @@ pub async fn start_control(
+     let hud = overlay.events();
+     let mut owner = owner::Owner::new(config, desktop, overlay, audio, models);
+     owner.listen();
++    // Hide before the first frame so a dormant HUD never flashes on screen.
++    owner.rest_hud().await;
+     owner.present().await?;
+     tokio::spawn(owner.run(control_rx, request_rx, inputs, hud));
+     Ok(ControlHandle { controls, requests })
+@@ -369,6 +382,12 @@ impl ControlHandle {
+         ask(&self.controls, Control::TakeCommand).await
+     }
+ 
++    /// The client's turn is over. A session left running would read the
++    /// user's next key press as a takeover and pause.
++    pub async fn finish(&self) -> Result<(), ControlError> {
++        ask(&self.controls, Control::Finish).await
++    }
++
+     pub async fn stop(&self) -> Result<(), ControlError> {
+         ask(&self.controls, Control::Stop).await
+     }
+diff --git a/src/control/owner.rs b/src/control/owner.rs
+index 179bdde..00210d3 100644
+--- a/src/control/owner.rs
++++ b/src/control/owner.rs
+@@ -123,6 +123,8 @@ pub(super) struct Owner {
+     playback: Option<BoxFuture<'static, Result<(), AudioError>>>,
+     /// When set, a HUD command is stored for the MCP host instead of opening DeskDive's brain.
+     hud_handoff: bool,
++    /// When set, the HUD is on screen only while the desktop session is in use.
++    hud_auto: bool,
+ }
+ 
+ impl Owner {
+@@ -134,6 +136,7 @@ impl Owner {
+         models: ModelBundle,
+     ) -> Self {
+         let hud_handoff = config.hud_handoff;
++        let hud_auto = config.hud_auto;
+         Self {
+             events: broadcast::channel(256).0,
+             status: ControlStatus {
+@@ -145,6 +148,8 @@ impl Owner {
+                 state: Ready,
+                 review_id: None,
+                 hud_command: None,
++                client_busy: false,
++                hud_hidden: false,
+             },
+             token: CancellationToken::new(),
+             job: None,
+@@ -168,6 +173,7 @@ impl Owner {
+             speech: None,
+             playback: None,
+             hud_handoff,
++            hud_auto,
+         }
+     }
+ 
+@@ -264,6 +270,9 @@ impl Owner {
+                 request = requests.recv(), if can_request => match request {
+                     Some(Request::Submit(queued_at, envelope, update, reply)) => {
+                         let reply = Destination { queued: queued_at.elapsed(), ..reply.into() };
++                        if !blocked(self.status.state) {
++                            self.wake_hud().await;
++                        }
+                         self.submit(envelope, update, reply).await;
+                     }
+                     Some(Request::Observe(request, reply)) => {
+@@ -271,6 +280,7 @@ impl Owner {
+                             let _ = reply.send(Err(ControlError::Blocked(self.status.state)));
+                             continue;
+                         }
++                        self.wake_hud().await;
+                         let mut work = self.work();
+                         self.job = Some(Box::pin(async move {
+                             let result = work.capture(request).await;
+@@ -310,6 +320,9 @@ impl Owner {
+                 let taken = self.status.hud_command.take();
+                 let _ = reply.send(Ok(taken));
+             }
++            Control::Finish(reply) => {
++                let _ = reply.send(self.finish().await);
++            }
+             Control::Interrupt(envelope, update, reply) => {
+                 self.submit(envelope, update, reply.into()).await;
+             }
+@@ -408,6 +421,9 @@ impl Owner {
+             return;
+         }
+         self.status.hud_command = Some(text);
++        // The Pill reads Working until the client reports the end of its turn,
++        // so the user can see that the command went somewhere.
++        self.status.client_busy = true;
+         let _ = self.resume().await;
+     }
+ 
+@@ -421,9 +437,56 @@ impl Owner {
+             self.listen();
+             self.present().await?;
+         }
++        self.wake_hud().await;
++        Ok(())
++    }
++
++    /// The client finished its turn. Between turns the session is ready, not
++    /// running, so ordinary keyboard and mouse use is not a takeover.
++    async fn finish(&mut self) -> Result<(), ControlError> {
++        if self.status.state == Reviewing {
++            return Err(ControlError::Blocked(Reviewing));
++        }
++        let was_busy = std::mem::take(&mut self.status.client_busy);
++        // DeskDive's own brain ends its turns in finish_if_idle. Only a session
++        // driven from outside is left running with nothing in flight.
++        let idle = self.status.state == Running
++            && self.job.is_none()
++            && self.dialogue.is_none()
++            && !self.instant_turn;
++        if idle {
++            self.repeats.reset();
++            self.status.state = Ready;
++            self.listen();
++        }
++        if idle || was_busy {
++            self.present().await?;
++        }
+         Ok(())
+     }
+ 
++    /// Take the HUD off screen while nothing is using the desktop.
++    pub(super) async fn rest_hud(&mut self) {
++        if !self.hud_auto || self.status.hud_hidden {
++            return;
++        }
++        match self.overlay.set_resting(true).await {
++            Ok(()) => self.status.hud_hidden = true,
++            Err(error) => self.report_error(error),
++        }
++    }
++
++    /// Put the HUD back when a request or a resume uses the session again.
++    async fn wake_hud(&mut self) {
++        if !self.status.hud_hidden {
++            return;
++        }
++        match self.overlay.set_resting(false).await {
++            Ok(()) => self.status.hud_hidden = false,
++            Err(error) => self.report_error(error),
++        }
++    }
++
+     fn retire_generation(&mut self) {
+         self.repeats.reset();
+         self.active_command = None;
+@@ -454,6 +517,7 @@ impl Owner {
+         self.status.scene_revision += 1;
+         self.status.state = state;
+         self.status.review_id = None;
++        self.status.client_busy = false;
+         self.pending = None;
+         self.status.observation_id = None;
+         self.last = None;
+@@ -515,6 +579,9 @@ impl Owner {
+                 .await
+                 .inspect_err(|error| self.report_error(error))?;
+         }
++        if self.status.state == Terminated {
++            self.rest_hud().await;
++        }
+         if leaving_running {
+             self.takeover_until = Some(Instant::now());
+         }
+@@ -529,6 +596,7 @@ impl Owner {
+ 
+     fn scene(&self) -> Scene {
+         let pill = match self.status.state {
++            Ready if self.status.client_busy => PillState::Working,
+             Ready => PillState::Ready,
+             Listening => PillState::Listening,
+             Running => PillState::Running,
+diff --git a/src/main.rs b/src/main.rs
+index 5240503..ebd4005 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -58,6 +58,15 @@ struct Cli {
+     command: Command,
+ }
+ 
++/// When `deskdive mcp` keeps its HUD on screen.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
++enum Hud {
++    /// From start to exit. A stopped session leaves the Stopped Pill up.
++    Always,
++    /// Only while the session is in use.
++    Auto,
++}
++
+ #[derive(Subcommand)]
+ enum Command {
+     /// Start an interactive session. Type quit or press Escape twice to stop.
+@@ -107,6 +116,10 @@ enum Command {
+         /// Hide the HUD while keeping desktop tools available on a connected display.
+         #[arg(long)]
+         headless: bool,
++        /// When the HUD is on screen. `auto` shows it once a tool uses the desktop
++        /// and takes it away again when the session is stopped.
++        #[arg(long, value_enum, default_value_t = Hud::Always)]
++        hud: Hud,
+     },
+     /// Register this executable's KDE desktop entry for KWin Wayland permissions.
+     #[cfg(all(target_os = "linux", feature = "wayland"))]
+@@ -125,6 +138,7 @@ impl Cli {
+             Command::Mcp {
+                 print_config,
+                 headless,
++                ..
+             } => !print_config && !headless,
+             Command::Run { headless, .. } => !headless,
+             Command::Doctor { .. } => true,
+@@ -163,6 +177,7 @@ async fn session(
+     sound: bool,
+     hud_top_offset: u32,
+     hud_handoff: bool,
++    hud_auto: bool,
+ ) -> Result<ControlHandle, Error> {
+     let overlay: Arc<dyn Overlay> = if headless {
+         Arc::new(overlay::NoopOverlay)
+@@ -179,6 +194,7 @@ async fn session(
+     // stored for that client instead of opening DeskDive's own brain.
+     let control_config = control::ControlConfig {
+         hud_handoff,
++        hud_auto,
+         ..control::ControlConfig::default()
+     };
+     Ok(control::start_control(control_config, desktop, overlay, audio, models).await?)
+@@ -397,8 +413,16 @@ async fn execute(cli: Cli) -> Result<(), Error> {
+                     "No brain selected. Set DEEPSEEK_API_KEY or GEMINI_API_KEY, or choose a profile with --config."
+                 );
+             }
+-            let control =
+-                session(desktop, models, headless, !text_only, hud_top_offset, false).await?;
++            let control = session(
++                desktop,
++                models,
++                headless,
++                !text_only,
++                hud_top_offset,
++                false,
++                false,
++            )
++            .await?;
+             let result = interactive::run(&control, prompt).await;
+             control.stop().await?;
+             result?;
+@@ -413,6 +437,7 @@ async fn execute(cli: Cli) -> Result<(), Error> {
+                         false,
+                         hud_top_offset,
+                         false,
++                        false,
+                     )
+                     .await?,
+                 )
+@@ -433,9 +458,11 @@ async fn execute(cli: Cli) -> Result<(), Error> {
+                 println!("Saved benchmark reports to {}", output.display());
+             }
+         }
+-        Command::Mcp { headless, .. } => {
++        Command::Mcp { headless, hud, .. } => {
+             let headless = headless || !desktop.capabilities().capture;
+-            let control = session(desktop, models, headless, false, hud_top_offset, true).await?;
++            let auto = hud == Hud::Auto;
++            let control =
++                session(desktop, models, headless, false, hud_top_offset, true, auto).await?;
+             tracing::info!("MCP ready on standard I/O");
+             let result = mcp::serve_stdio(control.clone()).await;
+             control.stop().await?;
+@@ -457,6 +484,7 @@ fn dispatch(cli: Cli) -> Result<(), Error> {
+     if let Command::Mcp {
+         print_config: true,
+         headless,
++        hud,
+     } = cli.command
+     {
+         #[cfg(target_os = "linux")]
+@@ -475,6 +503,10 @@ fn dispatch(cli: Cli) -> Result<(), Error> {
+         if headless {
+             command.push(PathBuf::from("--headless"));
+         }
++        // Like --session, the choice must travel with the printed command.
++        if hud == Hud::Auto {
++            command.extend([PathBuf::from("--hud"), PathBuf::from("auto")]);
++        }
+         // The MCP client starts the server later, with its own environment. A
+         // session chosen here must travel with the command, or a mixed desktop
+         // would quietly fall back to XWayland.
+@@ -550,6 +582,7 @@ mod tests {
+         let mcp = Command::Mcp {
+             print_config: false,
+             headless: false,
++            hud: Hud::Always,
+         };
+         let run = Command::Run {
+             prompt: None,
+diff --git a/src/mcp.rs b/src/mcp.rs
+index ece1986..f671c71 100644
+--- a/src/mcp.rs
++++ b/src/mcp.rs
+@@ -1,5 +1,5 @@
+ //! Line-delimited JSON-RPC. Only the transport writes to stdout.
+-use std::collections::VecDeque;
++use std::{collections::VecDeque, time::Duration};
+ 
+ use base64::{Engine, engine::general_purpose::STANDARD};
+ use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+@@ -212,16 +212,28 @@ fn tools() -> Value {
+         "properties":{"ready":action,"semantic_action":{"type":"object","required":["intent","target","expected_effect"],
+             "properties":{"intent":{"type":"string","description":"Use open_url, launch_app, focus_window or clipboard_paste for native operations."},"target":text,"expected_effect":text}}}});
+     let empty = json!({"type":"object","properties":{},"additionalProperties":false});
++    let observe = json!({
++        "description":"true, or capture options. The reply then carries the frame taken after the action.",
++        "type":["boolean","object"],
++        "additionalProperties":false,
++        "properties":{
++            "monitor_id":{"type":"string","minLength":1},
++            "max_size":{"type":"array","items":{"type":"integer","minimum":1},"minItems":2,"maxItems":2},
++            "after_ms":{"type":"integer","minimum":0,"maximum":MAX_SETTLE_MS,
++                "description":"How long to let the screen settle before the capture. Default 400."}
++        }
++    });
+     json!([
+         {"name":"desktop_observe","description":"Capture a PNG and source display geometry without the HUD.","inputSchema":{
+             "type":"object","additionalProperties":false,"properties":{"monitor_id":{"type":"string","minLength":1},"max_size":{"type":"array","items":{"type":"integer","minimum":1},"minItems":2,"maxItems":2}}}},
+-        {"name":"desktop_act","description":"Submit one action or semantic update (provide either action or update, not both). Pass the observed envelope to fence stale actions. Destructive actions require local confirmation.","inputSchema":{
+-            "type":"object","properties":{"envelope":envelope,"action":action,"update":update},"additionalProperties":false}},
++        {"name":"desktop_act","description":"Submit one action or semantic update (provide either action or update, not both). Pass the observed envelope to fence stale actions. Destructive actions require local confirmation. Set observe to get the screen after the action in the same reply, which saves a desktop_observe call.","inputSchema":{
++            "type":"object","properties":{"envelope":envelope,"action":action,"update":update,"observe":observe},"additionalProperties":false}},
+         {"name":"overlay_annotate","description":"Append shapes on the captured desktop. An empty list clears the canvas.","inputSchema":{
+             "type":"object","properties":{"envelope":envelope,"base_revision":number,"shapes":{"type":"array","items":shape}},"required":["shapes"],"additionalProperties":false}},
+         {"name":"session_status","description":"Read the current session state and revision counters.","inputSchema":empty},
+         {"name":"session_take_command","description":"Return and clear the command typed in the DeskDive bar. Hermes reads this. Do not call it.","inputSchema":empty},
+         {"name":"session_resume","description":"Explicitly resume a paused or stopped session.","inputSchema":empty},
++        {"name":"session_finish","description":"Report that the client finished its turn. A running session returns to ready, so the user's next key press is not read as a takeover, and the Pill stops showing Working.","inputSchema":empty},
+         {"name":"session_stop","description":"Stop automation, release held input and flush audio.","inputSchema":empty}
+     ])
+ }
+@@ -232,6 +244,34 @@ struct Act {
+     envelope: Option<Envelope>,
+     action: Option<Action>,
+     update: Option<Update>,
++    observe: Option<Value>,
++}
++
++const DEFAULT_SETTLE_MS: u64 = 400;
++const MAX_SETTLE_MS: u64 = 5_000;
++
++/// The capture to take after an action, and how long to let the screen settle first.
++fn follow_up(observe: Option<Value>) -> Result<Option<(CaptureRequest, Duration)>, Value> {
++    let mut options = match observe {
++        None | Some(Value::Null | Value::Bool(false)) => return Ok(None),
++        Some(Value::Bool(true)) => json!({}),
++        Some(options @ Value::Object(_)) => options,
++        Some(_) => return Err(error(-32602, "observe is true or a capture options object")),
++    };
++    let settle = match options
++        .as_object_mut()
++        .and_then(|fields| fields.remove("after_ms"))
++    {
++        None => DEFAULT_SETTLE_MS,
++        Some(value) => value
++            .as_u64()
++            .filter(|ms| *ms <= MAX_SETTLE_MS)
++            .ok_or_else(|| error(-32602, "after_ms is 0 to 5000"))?,
++    };
++    Ok(Some((
++        capture_params(options)?,
++        Duration::from_millis(settle),
++    )))
+ }
+ 
+ #[derive(Deserialize)]
+@@ -313,7 +353,11 @@ async fn call(control: &ControlHandle, request: Value) -> Result<Value, Value> {
+         return Err(error(-32602, "Expected an arguments object"));
+     }
+     match name {
+-        "session_status" | "session_stop" | "session_resume" | "session_take_command" => {
++        "session_status"
++        | "session_stop"
++        | "session_resume"
++        | "session_take_command"
++        | "session_finish" => {
+             if args != json!({}) {
+                 return Err(error(-32602, "This tool takes no arguments"));
+             }
+@@ -323,6 +367,9 @@ async fn call(control: &ControlHandle, request: Value) -> Result<Value, Value> {
+             if name == "session_resume" {
+                 control.resume().await.map_err(control_error)?;
+             }
++            if name == "session_finish" {
++                control.finish().await.map_err(control_error)?;
++            }
+             if name == "session_take_command" {
+                 let command = control.take_command().await.map_err(control_error)?;
+                 return Ok(tool_result(json!({"command": command}), false));
+@@ -338,6 +385,7 @@ async fn call(control: &ControlHandle, request: Value) -> Result<Value, Value> {
+     if control::blocked(status.state) {
+         return Err(blocked(status.state));
+     }
++    let mut after = None;
+     let (header, update) = match name {
+         "desktop_observe" => {
+             let capture = capture_params(args)?;
+@@ -351,6 +399,7 @@ async fn call(control: &ControlHandle, request: Value) -> Result<Value, Value> {
+                 (None, Some(update @ (Update::Ready(_) | Update::SemanticAction { .. }))) => update,
+                 _ => return Err(error(-32602, "Provide one action or semantic update")),
+             };
++            after = follow_up(act.observe)?;
+             (act.envelope.unwrap_or_else(|| envelope(&status)), update)
+         }
+         _ => {
+@@ -408,10 +457,37 @@ async fn call(control: &ControlHandle, request: Value) -> Result<Value, Value> {
+             ));
+         }
+     };
+-    Ok(tool_result(data, false))
++    let Some((capture, settle)) = after else {
++        return Ok(tool_result(data, false));
++    };
++    // The action is done. A capture that cannot be taken now (the user took
++    // control, or the display went away) must not turn it into a failure.
++    tokio::time::sleep(settle).await;
++    let status = control.status().await.map_err(control_error)?;
++    if control::blocked(status.state) {
++        return Ok(tool_result(with_note(data, blocked(status.state)), false));
++    }
++    match control.observe(capture).await {
++        Ok(observation) => frame_result(envelope(&status), observation, Some(data)).await,
++        Err(failure) => Ok(tool_result(with_note(data, control_error(failure)), false)),
++    }
+ }
+ 
+-async fn screenshot(mut header: Envelope, observation: Observation) -> Result<Value, Value> {
++/// Attach the reason the follow-up frame is missing to an action's own result.
++fn with_note(mut data: Value, reason: Value) -> Value {
++    data["observe_error"] = reason["message"].clone();
++    data
++}
++
++async fn screenshot(header: Envelope, observation: Observation) -> Result<Value, Value> {
++    frame_result(header, observation, None).await
++}
++
++async fn frame_result(
++    mut header: Envelope,
++    observation: Observation,
++    action: Option<Value>,
++) -> Result<Value, Value> {
+     let frame = observation.frame;
+     let (width, height) = frame.dimensions();
+     let data = tokio::task::spawn_blocking(move || {
+@@ -425,7 +501,7 @@ async fn screenshot(mut header: Envelope, observation: Observation) -> Result<Va
+     header.observation_id = Some(observation.observation_id);
+     // Omit structuredContent on image-bearing responses: clients such as Codex
+     // CLI serialize structuredContent alone and drop the sibling image block.
+-    let meta = json!({
++    let mut meta = json!({
+         "observation_id": observation.observation_id,
+         "envelope": header,
+         "bounds": observation.bounds,
+@@ -435,6 +511,9 @@ async fn screenshot(mut header: Envelope, observation: Observation) -> Result<Va
+         "width": width,
+         "height": height,
+     });
++    if let Some(action) = action {
++        meta["action"] = action;
++    }
+     Ok(json!({
+         "content": [
+             {"type": "text", "text": meta.to_string()},
+diff --git a/src/overlay/layout.rs b/src/overlay/layout.rs
+index 754e2d9..9571b96 100644
+--- a/src/overlay/layout.rs
++++ b/src/overlay/layout.rs
+@@ -30,6 +30,7 @@ impl PillState {
+     pub fn status(&self) -> &'static str {
+         match self {
+             Self::Ready => STATUS_READY,
++            Self::Working => STATUS_WORKING,
+             Self::Listening => STATUS_LISTENING,
+             Self::Running => STATUS_RUNNING,
+             Self::Paused => STATUS_PAUSED,
+diff --git a/src/overlay/mod.rs b/src/overlay/mod.rs
+index 26c9f47..d68325d 100644
+--- a/src/overlay/mod.rs
++++ b/src/overlay/mod.rs
+@@ -99,6 +99,12 @@ pub trait Overlay: Send + Sync {
+     /// Paired with restore_after_capture even if the capture itself fails.
+     fn hide_for_capture(&self) -> BoxFuture<'_, Result<(), OverlayError>>;
+     fn restore_after_capture(&self) -> BoxFuture<'_, Result<(), OverlayError>>;
++    /// Take the HUD off screen while nothing uses the session, or put it back.
++    /// Independent of the capture barrier: a capture taken at rest leaves the
++    /// HUD hidden. Overlays with nothing to show accept and ignore it.
++    fn set_resting(&self, _resting: bool) -> BoxFuture<'_, Result<(), OverlayError>> {
++        Box::pin(async { Ok(()) })
++    }
+ }
+ 
+ #[derive(Clone, Debug, PartialEq)]
+@@ -122,6 +128,8 @@ pub enum OverlayShape {
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ pub enum PillState {
+     Ready,
++    /// Ready, while an MCP client works on a command typed in the Pill.
++    Working,
+     Listening,
+     Running,
+     Paused,
+diff --git a/src/overlay/native.rs b/src/overlay/native.rs
+index 7b5547f..c99b7ca 100644
+--- a/src/overlay/native.rs
++++ b/src/overlay/native.rs
+@@ -83,6 +83,7 @@ enum Command {
+     Present(Scene),
+     Hide,
+     Restore,
++    Rest(bool),
+ }
+ 
+ type Request = (Command, oneshot::Sender<ResultOf<()>>);
+@@ -195,6 +196,9 @@ impl Overlay for NativeOverlay {
+     fn restore_after_capture(&self) -> BoxFuture<'_, ResultOf<()>> {
+         self.request(Command::Restore)
+     }
++    fn set_resting(&self, resting: bool) -> BoxFuture<'_, ResultOf<()>> {
++        self.request(Command::Rest(resting))
++    }
+ }
+ 
+ struct Hud<S> {
+@@ -205,6 +209,8 @@ struct Hud<S> {
+     workspace: Rect,
+     layout: Option<PillLayout>,
+     hidden: usize,
++    /// Off screen because the session is dormant or stopped, not for a capture.
++    resting: bool,
+     editing: bool,
+     command: String,
+     countdown: Option<String>,
+@@ -232,6 +238,7 @@ impl<S: Surfaces> Hud<S> {
+             },
+             layout: None,
+             hidden: 0,
++            resting: false,
+             editing: false,
+             command: String::new(),
+             countdown: None,
+@@ -248,7 +255,7 @@ impl<S: Surfaces> Hud<S> {
+                 if self.windows.capture_excluded()? {
+                     return Ok(());
+                 }
+-                if self.hidden == 0 && self.scene.is_some() {
++                if self.hidden == 0 && self.scene.is_some() && !self.resting {
+                     if self.editing {
+                         self.windows.set_editing(false)?;
+                     }
+@@ -258,7 +265,7 @@ impl<S: Surfaces> Hud<S> {
+                 Ok(())
+             }
+             Command::Restore => {
+-                if self.hidden == 1 && self.scene.is_some() {
++                if self.hidden == 1 && self.scene.is_some() && !self.resting {
+                     self.windows.set_visible(true)?;
+                     if self.editing {
+                         self.windows.set_editing(true)?;
+@@ -267,6 +274,26 @@ impl<S: Surfaces> Hud<S> {
+                 self.hidden = self.hidden.saturating_sub(1);
+                 Ok(())
+             }
++            Command::Rest(resting) => {
++                if resting == self.resting {
++                    return Ok(());
++                }
++                // Unlike the capture barrier this also applies where the HUD
++                // is excluded from capture natively and never hides for one.
++                if self.hidden == 0 && self.scene.is_some() {
++                    // Focus needs a mapped window: drop it before unmapping
++                    // and take it back only after mapping.
++                    if resting && self.editing {
++                        self.windows.set_editing(false)?;
++                    }
++                    self.windows.set_visible(!resting)?;
++                    if !resting && self.editing {
++                        self.windows.set_editing(true)?;
++                    }
++                }
++                self.resting = resting;
++                Ok(())
++            }
+         }
+     }
+ 
+@@ -302,7 +329,7 @@ impl<S: Surfaces> Hud<S> {
+             )?;
+             frame.layout
+         };
+-        if self.hidden == 0 {
++        if self.hidden == 0 && !self.resting {
+             if self.scene.is_none() {
+                 self.windows.set_visible(true)?;
+             }
+@@ -384,7 +411,7 @@ impl<S: Surfaces> Hud<S> {
+                         self.emit(event)?;
+                     }
+                 }
+-                _ if self.hidden != 0 => {}
++                _ if self.hidden != 0 || self.resting => {}
+                 UiInput::Text(s) if self.editing => {
+                     self.command.extend(s.chars().filter(|c| !c.is_control()));
+                     repaint = true;
+diff --git a/src/overlay/native/tests.rs b/src/overlay/native/tests.rs
+index 8189e33..a12ad87 100644
+--- a/src/overlay/native/tests.rs
++++ b/src/overlay/native/tests.rs
+@@ -83,6 +83,7 @@ fn narrow_pill_preserves_status_and_review_controls() {
+         (PillState::Ready, STATUS_READY),
+         (PillState::Listening, STATUS_LISTENING),
+         (PillState::Running, STATUS_RUNNING),
++        (PillState::Working, STATUS_WORKING),
+         (PillState::Editing, STATUS_EDITING),
+         (PillState::Paused, STATUS_PAUSED),
+         (
+@@ -389,3 +390,45 @@ fn appkit_clicks_stay_local_to_the_shifted_pill() {
+         }
+     }
+ }
++
++#[test]
++fn a_resting_hud_stays_off_screen_through_presents_and_captures_until_woken() {
++    for excluded in [false, true] {
++        let surfaces = TestSurfaces {
++            excluded,
++            ..Default::default()
++        };
++        let mut hud = Hud::new(surfaces, Events::default());
++        // Resting before the first frame: the Pill never appears.
++        hud.request(Command::Rest(true)).unwrap();
++        hud.present(scene(PillState::Ready)).unwrap();
++        assert!(!hud.windows.visible);
++        // A capture at rest must not bring it back.
++        hud.request(Command::Hide).unwrap();
++        hud.request(Command::Restore).unwrap();
++        assert!(!hud.windows.visible);
++        hud.request(Command::Rest(false)).unwrap();
++        assert!(hud.windows.visible);
++
++        // Resting while the editor has the keyboard gives the keyboard back.
++        hud.present(scene(PillState::Editing)).unwrap();
++        assert!(hud.windows.editing);
++        hud.request(Command::Rest(true)).unwrap();
++        assert!(!hud.windows.visible && !hud.windows.editing);
++        hud.windows.inputs = vec![UiInput::Text("x".into()), UiInput::Enter];
++        hud.poll().unwrap();
++        assert!(hud.command.is_empty());
++        hud.request(Command::Rest(false)).unwrap();
++        assert!(hud.windows.visible && hud.windows.editing);
++
++        // Waking during a capture waits for the capture to end, except where
++        // the HUD is excluded from capture and never hides for one.
++        hud.present(scene(PillState::Running)).unwrap();
++        hud.request(Command::Rest(true)).unwrap();
++        hud.request(Command::Hide).unwrap();
++        hud.request(Command::Rest(false)).unwrap();
++        assert_eq!(hud.windows.visible, excluded);
++        hud.request(Command::Restore).unwrap();
++        assert!(hud.windows.visible);
++    }
++}
+diff --git a/src/overlay/render.rs b/src/overlay/render.rs
+index 14793af..8344124 100644
+--- a/src/overlay/render.rs
++++ b/src/overlay/render.rs
+@@ -269,7 +269,7 @@ impl Renderer {
+             stroke(&mut p, &bg, RIM, 1.25);
+         }
+         let orb = match state {
+-            PillState::Running => Color::rgb(34, 197, 94),
++            PillState::Running | PillState::Working => Color::rgb(34, 197, 94),
+             PillState::Listening | PillState::Editing => ACCENT,
+             PillState::Reviewing(_) | PillState::Paused => Color::rgb(229, 154, 43),
+             PillState::Ready => Color::rgb(214, 211, 203),
+diff --git a/src/ui_copy.rs b/src/ui_copy.rs
+index e980f87..f335425 100644
+--- a/src/ui_copy.rs
++++ b/src/ui_copy.rs
+@@ -1,6 +1,7 @@
+ pub const STATUS_READY: &str = "Ready";
+ pub const STATUS_LISTENING: &str = "Listening";
+ pub const STATUS_RUNNING: &str = "Running";
++pub const STATUS_WORKING: &str = "Working";
+ pub const STATUS_PAUSED: &str = "Paused — you have control";
+ pub const STATUS_EDITING: &str = "Type a command...";
+ pub const STATUS_REVIEWING: &str = "Confirm action?";
+diff --git a/tests/control_support.rs b/tests/control_support.rs
+index 8fbd71c..fb7d957 100644
+--- a/tests/control_support.rs
++++ b/tests/control_support.rs
+@@ -83,6 +83,7 @@ pub fn config() -> ControlConfig {
+         model_timeout: Duration::from_secs(30),
+         capture: CaptureRequest::default(),
+         hud_handoff: false,
++        hud_auto: false,
+     }
+ }
+ 
+@@ -258,6 +259,13 @@ impl Overlay for Harness {
+             Ok(())
+         })
+     }
++
++    fn set_resting(&self, resting: bool) -> BoxFuture<'_, Result<(), OverlayError>> {
++        Box::pin(async move {
++            self.log(if resting { "rest" } else { "wake" });
++            Ok(())
++        })
++    }
+ }
+ 
+ impl AudioBackend for Harness {
+diff --git a/tests/mcp_suite.rs b/tests/mcp_suite.rs
+index 2cc7fda..e44b372 100644
+--- a/tests/mcp_suite.rs
++++ b/tests/mcp_suite.rs
+@@ -56,7 +56,7 @@ async fn handshake_and_tool_discovery_are_one_frame_per_request_and_silent_for_n
+     assert!(replies[0]["result"]["capabilities"]["tools"].is_object());
+     assert_eq!(replies[1]["id"], 42);
+     let tools = replies[1]["result"]["tools"].as_array().unwrap();
+-    assert_eq!(tools.len(), 7);
++    assert_eq!(tools.len(), 8);
+     for name in [
+         "desktop_observe",
+         "desktop_act",
+@@ -64,6 +64,7 @@ async fn handshake_and_tool_discovery_are_one_frame_per_request_and_silent_for_n
+         "session_status",
+         "session_take_command",
+         "session_resume",
++        "session_finish",
+         "session_stop",
+     ] {
+         let tool = tools.iter().find(|item| item["name"] == name).unwrap();
+@@ -414,3 +415,358 @@ async fn hud_handoff_keeps_the_typed_command_for_the_mcp_host() {
+         Some("open Files again")
+     );
+ }
++
++async fn start_with(io: &Arc<Harness>, hud_handoff: bool, hud_auto: bool) -> ControlHandle {
++    let mut settings = config();
++    settings.hud_handoff = hud_handoff;
++    settings.hud_auto = hud_auto;
++    deskdive::control::start_control(
++        settings,
++        io.clone(),
++        io.clone(),
++        Some(io.clone()),
++        deskdive::models::ModelBundle {
++            speech: io.clone(),
++            brain: io.clone(),
++            motor: io.clone(),
++            verify: io.clone(),
++            capabilities: io.capabilities,
++        },
++    )
++    .await
++    .unwrap()
++}
++
++async fn settled(
++    control: &ControlHandle,
++    what: &str,
++    done: impl Fn(&deskdive::control::ControlStatus) -> bool,
++) -> deskdive::control::ControlStatus {
++    tokio::time::timeout(std::time::Duration::from_secs(2), async {
++        loop {
++            let status = control.status().await.unwrap();
++            if done(&status) {
++                break status;
++            }
++            tokio::task::yield_now().await;
++        }
++    })
++    .await
++    .unwrap_or_else(|_| panic!("{what}"))
++}
++
++fn count(io: &Harness, entry: &str) -> usize {
++    io.trace
++        .lock()
++        .unwrap()
++        .iter()
++        .filter(|seen| **seen == entry)
++        .count()
++}
++
++#[tokio::test]
++async fn auto_hud_stays_off_screen_until_a_tool_uses_the_desktop_and_leaves_on_stop() {
++    let io = Arc::new(Harness::default());
++    let control = start_with(&io, true, true).await;
++    {
++        // Hidden before the first frame, so a dormant Pill never flashes.
++        let trace = io.trace.lock().unwrap();
++        let rest = trace.iter().position(|entry| *entry == "rest").unwrap();
++        let present = trace.iter().position(|entry| *entry == "present").unwrap();
++        assert!(rest < present, "{trace:?}");
++    }
++    let status = control.status().await.unwrap();
++    assert!(status.hud_hidden);
++    assert_eq!(status.state, SessionState::Ready);
++
++    let replies = exchange(
++        &control,
++        &[
++            call(1, "session_status", json!({})),
++            call(2, "desktop_observe", json!({})),
++            call(3, "session_status", json!({})),
++        ],
++    )
++    .await;
++    // Reading the status is not using the desktop.
++    assert_eq!(
++        replies[0]["result"]["structuredContent"]["hud_hidden"],
++        true
++    );
++    assert_eq!(replies[1]["result"]["content"][1]["mimeType"], "image/png");
++    assert!(replies[2]["result"]["structuredContent"]["hud_hidden"].is_null());
++
++    // A stop on the same pipe preempts what is queued before it, so it goes alone.
++    let replies = exchange(
++        &control,
++        &[
++            call(4, "session_stop", json!({})),
++            call(5, "desktop_observe", json!({})),
++            call(6, "session_resume", json!({})),
++        ],
++    )
++    .await;
++    assert_eq!(
++        replies[0]["result"]["structuredContent"]["state"],
++        "terminated"
++    );
++    assert_eq!(
++        replies[0]["result"]["structuredContent"]["hud_hidden"],
++        true
++    );
++    // A refused request leaves a stopped HUD away.
++    assert_blocked(&replies[1], "terminated");
++    assert_eq!(replies[2]["result"]["structuredContent"]["state"], "ready");
++    assert!(replies[2]["result"]["structuredContent"]["hud_hidden"].is_null());
++    assert_eq!((count(&io, "rest"), count(&io, "wake")), (2, 2));
++}
++
++#[tokio::test]
++async fn hud_stays_on_screen_from_start_to_stop_unless_auto_is_asked_for() {
++    let io = Arc::new(Harness::default());
++    let control = start_with(&io, true, false).await;
++    exchange(
++        &control,
++        &[
++            call(1, "desktop_observe", json!({})),
++            call(2, "session_stop", json!({})),
++        ],
++    )
++    .await;
++    assert!(!control.status().await.unwrap().hud_hidden);
++    assert_eq!((count(&io, "rest"), count(&io, "wake")), (0, 0));
++}
++
++#[tokio::test]
++async fn a_typed_command_reads_working_until_the_client_finishes_its_turn() {
++    let io = Arc::new(Harness::default());
++    let control = start_with(&io, true, false).await;
++    io.hud.push(deskdive::overlay::OverlayEvent::BeginEdit);
++    settled(&control, "edit did not start", |status| {
++        status.state == SessionState::Editing
++    })
++    .await;
++    io.hud.push(deskdive::overlay::OverlayEvent::SubmitCommand(
++        "open Files".into(),
++    ));
++    let status = settled(&control, "the command was not kept", |status| {
++        status.hud_command.is_some()
++    })
++    .await;
++    assert_eq!(status.state, SessionState::Ready);
++    assert!(status.client_busy);
++    assert_eq!(
++        io.scenes.lock().unwrap().last().unwrap().pill,
++        PillState::Working
++    );
++    // Working is still ready: the keyboard belongs to the user while the client thinks.
++    io.physical(InputKind::Key {
++        key: "a".into(),
++        pressed: true,
++    });
++    let replies = exchange(
++        &control,
++        &[
++            call(1, "session_take_command", json!({})),
++            call(2, "session_status", json!({})),
++            call(3, "session_finish", json!({})),
++        ],
++    )
++    .await;
++    assert_eq!(
++        replies[0]["result"]["structuredContent"]["command"],
++        "open Files"
++    );
++    assert_eq!(replies[1]["result"]["structuredContent"]["state"], "ready");
++    assert_eq!(
++        replies[1]["result"]["structuredContent"]["client_busy"],
++        true
++    );
++    assert_eq!(replies[2]["result"]["structuredContent"]["state"], "ready");
++    assert!(replies[2]["result"]["structuredContent"]["client_busy"].is_null());
++    assert_eq!(
++        io.scenes.lock().unwrap().last().unwrap().pill,
++        PillState::Ready
++    );
++}
++
++#[tokio::test]
++async fn stop_clears_working() {
++    let io = Arc::new(Harness::default());
++    let control = start_with(&io, true, false).await;
++    io.hud.push(deskdive::overlay::OverlayEvent::BeginEdit);
++    settled(&control, "edit did not start", |status| {
++        status.state == SessionState::Editing
++    })
++    .await;
++    io.hud
++        .push(deskdive::overlay::OverlayEvent::SubmitCommand("go".into()));
++    settled(&control, "the command was not kept", |status| {
++        status.client_busy
++    })
++    .await;
++    io.hud.push(deskdive::overlay::OverlayEvent::StopClicked);
++    let status = settled(&control, "stop was ignored", |status| {
++        status.state == SessionState::Terminated
++    })
++    .await;
++    assert!(!status.client_busy);
++}
++
++#[tokio::test]
++async fn finishing_a_turn_returns_a_running_session_to_ready_so_typing_is_not_a_takeover() {
++    let io = Arc::new(Harness::default());
++    let control = io.start().await;
++    let replies = exchange(
++        &control,
++        &[
++            call(1, "desktop_act", json!({"action":{"text":"hello"}})),
++            call(2, "session_status", json!({})),
++            call(3, "session_finish", json!({})),
++        ],
++    )
++    .await;
++    assert_eq!(
++        replies[0]["result"]["structuredContent"]["status"],
++        "executed"
++    );
++    // Without the client's report the session would stay running for good.
++    assert_eq!(
++        replies[1]["result"]["structuredContent"]["state"],
++        "running"
++    );
++    assert_eq!(replies[2]["result"]["structuredContent"]["state"], "ready");
++    io.physical(InputKind::Key {
++        key: "a".into(),
++        pressed: true,
++    });
++    io.physical(InputKind::Motion { dx: 40., dy: 0. });
++    let replies = exchange(
++        &control,
++        &[
++            call(4, "session_status", json!({})),
++            call(5, "desktop_act", json!({"action":{"text":" again"}})),
++        ],
++    )
++    .await;
++    assert_eq!(replies[0]["result"]["structuredContent"]["state"], "ready");
++    assert_eq!(
++        replies[1]["result"]["structuredContent"]["status"],
++        "executed"
++    );
++    assert_eq!(io.applied.lock().unwrap().len(), 2);
++}
++
++#[tokio::test]
++async fn act_can_return_the_frame_taken_after_the_action() {
++    let io = Arc::new(Harness::default());
++    let control = io.start().await;
++    let replies = exchange(
++        &control,
++        &[
++            call(
++                1,
++                "desktop_act",
++                json!({"action":{"text":"one"},"observe":{"after_ms":0,"max_size":[32,24]}}),
++            ),
++            call(
++                2,
++                "desktop_act",
++                json!({"action":{"text":"two"},"observe":false}),
++            ),
++            call(
++                3,
++                "desktop_act",
++                json!({"action":{"text":"three"},"observe":"yes"}),
++            ),
++            call(
++                4,
++                "desktop_act",
++                json!({"action":{"text":"four"},"observe":{"after_ms":60000}}),
++            ),
++            call(
++                5,
++                "desktop_act",
++                json!({"action":{"text":"five"},"observe":{"region":[0,0,1,1]}}),
++            ),
++        ],
++    )
++    .await;
++    let result = &replies[0]["result"];
++    assert_eq!(result["isError"], false);
++    assert_eq!(result["content"][1]["mimeType"], "image/png");
++    let meta: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
++    assert_eq!(meta["action"]["status"], "executed");
++    assert_eq!(meta["active_window"]["title"], "Draft");
++    let header = meta["envelope"].clone();
++    assert_eq!(header["observation_id"], meta["observation_id"]);
++    assert_eq!(
++        replies[1]["result"]["structuredContent"]["status"],
++        "executed"
++    );
++    // A bad option is refused before anything is typed.
++    for reply in &replies[2..] {
++        assert_eq!(reply["error"]["code"], -32602, "{reply}");
++    }
++    let typed: Vec<_> = io
++        .applied
++        .lock()
++        .unwrap()
++        .iter()
++        .map(|(_, primitive)| primitive.clone())
++        .collect();
++    assert_eq!(typed.len(), 2, "{typed:?}");
++
++    // The returned envelope fences the next action like one from desktop_observe.
++    let status = control.status().await.unwrap();
++    assert_eq!(header["observation_id"], json!(status.observation_id));
++    let replies = exchange(
++        &control,
++        &[call(
++            6,
++            "desktop_act",
++            json!({"envelope":header,"action":{"text":"six"}}),
++        )],
++    )
++    .await;
++    assert_eq!(
++        replies[0]["result"]["structuredContent"]["status"],
++        "executed"
++    );
++}
++
++#[tokio::test]
++async fn a_takeover_after_the_action_keeps_its_result_and_says_why_no_frame_came() {
++    let io = Arc::new(Harness::default());
++    let control = io.start().await;
++    let pause = {
++        let io = io.clone();
++        async move {
++            // Press a key once the action has been applied, inside the settle time.
++            loop {
++                if !io.applied.lock().unwrap().is_empty() {
++                    io.physical(InputKind::Key {
++                        key: "a".into(),
++                        pressed: true,
++                    });
++                    break;
++                }
++                tokio::task::yield_now().await;
++            }
++        }
++    };
++    let requests = [call(
++        1,
++        "desktop_act",
++        json!({"action":{"text":"one"},"observe":{"after_ms":300}}),
++    )];
++    let (replies, ()) = tokio::join!(exchange(&control, &requests), pause);
++    let result = &replies[0]["result"];
++    assert_eq!(result["isError"], false);
++    assert_eq!(result["structuredContent"]["status"], "executed");
++    assert_eq!(
++        result["structuredContent"]["observe_error"],
++        ERR_MCP_BLOCKED.replacen("{}", "paused", 1)
++    );
++    assert_eq!(result["content"].as_array().unwrap().len(), 1);
++}

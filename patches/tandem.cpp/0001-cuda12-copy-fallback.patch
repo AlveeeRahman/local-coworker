@@ -1,0 +1,22 @@
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index 902f85831..da1c31616 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -3832,7 +3832,7 @@ static void ggml_backend_cuda_copy_ptr_async(ggml_backend_t backend, void * dst,
+ }
+ 
+ // tandem.cpp: n copies (device, pinned or pageable host sources: UVA) to device memory on the backend's stream in one call
+-// (cudaMemcpyBatchAsync, CUDA 12.8+, preferring overlap with compute; else one cudaMemcpyAsync each). The MoE layer
++// (the CUDA 13+ cudaMemcpyBatchAsync signature, preferring overlap with compute; else one cudaMemcpyAsync each). The MoE layer
+ // streaming queues ~1000 copies a layer: one at a time they filled the queue and blocked the issuing thread
+ static void ggml_backend_cuda_copy_batch_async(ggml_backend_t backend, size_t n, void * const * dst, const void * const * src, const size_t * size) {
+     if (n == 0) {
+@@ -3840,7 +3840,7 @@ static void ggml_backend_cuda_copy_batch_async(ggml_backend_t backend, size_t n,
+     }
+     ggml_backend_cuda_context * ctx = (ggml_backend_cuda_context *) backend->context;
+     ggml_cuda_set_device(ctx->device);
+-#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && defined(CUDART_VERSION) && CUDART_VERSION >= 12080
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && defined(CUDART_VERSION) && CUDART_VERSION >= 13000
+     static const bool batch_off = getenv("GGML_CUDA_NO_MEMCPY_BATCH") != nullptr;
+     if (!batch_off) {
+         cudaMemcpyAttributes attr = {};

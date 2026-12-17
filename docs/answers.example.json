@@ -1,0 +1,12 @@
+{
+  "root": "~/coworker",
+  "brain": "local",
+  "engine": "tandem",
+  "models": ["Qwen4-35B-A3B-UD-IQ4_XS", "Qwen3.8-27B-UD-Q4_K_M"],
+  "model_links": [],
+  "vision": true,
+  "components": ["memory", "addons", "browser", "desktop", "voice", "listen"],
+  "tts": "qwen3-tts",
+  "asr": "nemotron",
+  "default_model": "Qwen4-35B-A3B-UD-IQ4_XS"
+}

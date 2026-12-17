@@ -1,0 +1,355 @@
+diff --git a/README.md b/README.md
+index c128260..ec4d6d4 100644
+--- a/README.md
++++ b/README.md
+@@ -205,7 +205,7 @@ No. While OpenAI Skydive requires the macOS ChatGPT desktop app and a ChatGPT Pr
+ On an i9-14900KF and RTX 4090 running Linux X11, 1080p screen capture takes `5.74 ms` p50, OS window-focus checks take `2.3 us`, full 20-step GUI control loops run at `49.32 ms` per step (~20 actions/sec), Dexter-1-0.8B pointer steps run in `24.83 ms` (~40 steps/sec), and HUD `Stop` acknowledgement completes in `10.74 ms`.
+ 
+ **How does DeskDive handle safety and MCP integration?**
+-Moving the physical mouse past the deadband or pressing any key pauses execution immediately, pressing `Escape` twice or clicking `Stop` halts the session, and destructive actions freeze in `Reviewing` until you physically click `Confirm` on the local desktop overlay (MCP calls cannot clear `Reviewing`). Run `deskdive mcp --print-config` or point your coding agent at [`skills/deskdive/SKILL.md`](skills/deskdive/SKILL.md) to connect Claude Code, Codex, Cursor, or OpenCode without changing existing provider configs.
++Moving the physical mouse past the deadband or pressing any key pauses execution immediately, pressing `Escape` twice or clicking `Stop` halts the session, and destructive actions freeze in `Reviewing` until you physically click `Confirm` on the local desktop overlay (MCP calls cannot clear `Reviewing`). In `deskdive mcp`, a command typed in the HUD is kept for the client: `session_status` includes `hud_command`, and `session_take_command` returns it and clears it. The HUD does not send that command to DeskDive's own brain. Run `deskdive mcp --print-config` or point your coding agent at [`skills/deskdive/SKILL.md`](skills/deskdive/SKILL.md) to connect Claude Code, Codex, Cursor, or OpenCode without changing existing provider configs.
+ 
+ ---
+ 
+diff --git a/src/control/mod.rs b/src/control/mod.rs
+index 1c0483b..fc45aeb 100644
+--- a/src/control/mod.rs
++++ b/src/control/mod.rs
+@@ -180,6 +180,10 @@ pub struct ControlStatus {
+     pub observation_id: Option<u64>,
+     pub next_seq: u64,
+     pub review_id: Option<u64>,
++    /// Text submitted in the HUD during an MCP session. The client reads it
++    /// with `session_take_command`. Absent when nothing is waiting.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub hud_command: Option<String>,
+ }
+ 
+ #[derive(Clone, Debug)]
+@@ -189,6 +193,8 @@ pub struct ControlConfig {
+     pub review_timeout: Duration,
+     pub model_timeout: Duration,
+     pub capture: CaptureRequest,
++    /// MCP host mode: a HUD command is stored for the host instead of opening the brain.
++    pub hud_handoff: bool,
+ }
+ 
+ impl Default for ControlConfig {
+@@ -199,6 +205,7 @@ impl Default for ControlConfig {
+             review_timeout: Duration::from_secs(10),
+             model_timeout: Duration::from_secs(60),
+             capture: CaptureRequest::default(),
++            hud_handoff: false,
+         }
+     }
+ }
+@@ -244,6 +251,7 @@ enum Control {
+     Cancel(u64, Reply<()>),
+     BeginEdit(Reply<()>),
+     Resume(Reply<()>),
++    TakeCommand(Reply<Option<String>>),
+ }
+ 
+ enum Request {
+@@ -348,6 +356,10 @@ impl ControlHandle {
+         ask(&self.controls, Control::Resume).await
+     }
+ 
++    pub async fn take_command(&self) -> Result<Option<String>, ControlError> {
++        ask(&self.controls, Control::TakeCommand).await
++    }
++
+     pub async fn stop(&self) -> Result<(), ControlError> {
+         ask(&self.controls, Control::Stop).await
+     }
+diff --git a/src/control/owner.rs b/src/control/owner.rs
+index 6afe79c..179bdde 100644
+--- a/src/control/owner.rs
++++ b/src/control/owner.rs
+@@ -121,6 +121,8 @@ pub(super) struct Owner {
+     dialogue: Option<Dialogue>,
+     speech: Option<Microphone>,
+     playback: Option<BoxFuture<'static, Result<(), AudioError>>>,
++    /// When set, a HUD command is stored for the MCP host instead of opening DeskDive's brain.
++    hud_handoff: bool,
+ }
+ 
+ impl Owner {
+@@ -131,6 +133,7 @@ impl Owner {
+         audio: Option<Arc<dyn AudioBackend>>,
+         models: ModelBundle,
+     ) -> Self {
++        let hud_handoff = config.hud_handoff;
+         Self {
+             events: broadcast::channel(256).0,
+             status: ControlStatus {
+@@ -141,6 +144,7 @@ impl Owner {
+                 next_seq: 1,
+                 state: Ready,
+                 review_id: None,
++                hud_command: None,
+             },
+             token: CancellationToken::new(),
+             job: None,
+@@ -163,6 +167,7 @@ impl Owner {
+             dialogue: None,
+             speech: None,
+             playback: None,
++            hud_handoff,
+         }
+     }
+ 
+@@ -301,6 +306,10 @@ impl Owner {
+             Control::Resume(reply) => {
+                 let _ = reply.send(self.resume().await);
+             }
++            Control::TakeCommand(reply) => {
++                let taken = self.status.hud_command.take();
++                let _ = reply.send(Ok(taken));
++            }
+             Control::Interrupt(envelope, update, reply) => {
+                 self.submit(envelope, update, reply.into()).await;
+             }
+@@ -334,7 +343,11 @@ impl Owner {
+             }
+             OverlayEvent::SubmitCommand(text) => {
+                 if self.status.state == Editing {
+-                    self.command(text, None).await;
++                    if self.hud_handoff {
++                        self.hand_off(text).await;
++                    } else {
++                        self.command(text, None).await;
++                    }
+                 }
+             }
+         }
+@@ -380,12 +393,24 @@ impl Owner {
+     }
+ 
+     async fn begin_edit(&mut self) -> Result<(), ControlError> {
+-        if self.status.state == Terminated {
++        // Stop ends automation. In an MCP session the HUD field is how the user
++        // asks the client for the next step, so editing stays available.
++        if self.status.state == Terminated && !self.hud_handoff {
+             return Err(ControlError::Blocked(Terminated));
+         }
+         self.interrupt(Editing).await
+     }
+ 
++    /// Keep a HUD command for the MCP host. DeskDive's own brain stays closed.
++    async fn hand_off(&mut self, text: String) {
++        let text = text.trim().to_string();
++        if text.is_empty() {
++            return;
++        }
++        self.status.hud_command = Some(text);
++        let _ = self.resume().await;
++    }
++
+     async fn resume(&mut self) -> Result<(), ControlError> {
+         if self.status.state == Reviewing {
+             return Err(ControlError::Blocked(Reviewing));
+diff --git a/src/main.rs b/src/main.rs
+index 9760654..5240503 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -162,6 +162,7 @@ async fn session(
+     headless: bool,
+     sound: bool,
+     hud_top_offset: u32,
++    hud_handoff: bool,
+ ) -> Result<ControlHandle, Error> {
+     let overlay: Arc<dyn Overlay> = if headless {
+         Arc::new(overlay::NoopOverlay)
+@@ -174,7 +175,13 @@ async fn session(
+         } else {
+             None
+         };
+-    Ok(control::start_control(Default::default(), desktop, overlay, audio, models).await?)
++    // `deskdive mcp` is driven by the client. A command typed in the HUD is
++    // stored for that client instead of opening DeskDive's own brain.
++    let control_config = control::ControlConfig {
++        hud_handoff,
++        ..control::ControlConfig::default()
++    };
++    Ok(control::start_control(control_config, desktop, overlay, audio, models).await?)
+ }
+ 
+ /// Whether a question may be put to the user. `deskdive mcp` never asks, even
+@@ -390,7 +397,8 @@ async fn execute(cli: Cli) -> Result<(), Error> {
+                     "No brain selected. Set DEEPSEEK_API_KEY or GEMINI_API_KEY, or choose a profile with --config."
+                 );
+             }
+-            let control = session(desktop, models, headless, !text_only, hud_top_offset).await?;
++            let control =
++                session(desktop, models, headless, !text_only, hud_top_offset, false).await?;
+             let result = interactive::run(&control, prompt).await;
+             control.stop().await?;
+             result?;
+@@ -404,6 +412,7 @@ async fn execute(cli: Cli) -> Result<(), Error> {
+                         false,
+                         false,
+                         hud_top_offset,
++                        false,
+                     )
+                     .await?,
+                 )
+@@ -426,7 +435,7 @@ async fn execute(cli: Cli) -> Result<(), Error> {
+         }
+         Command::Mcp { headless, .. } => {
+             let headless = headless || !desktop.capabilities().capture;
+-            let control = session(desktop, models, headless, false, hud_top_offset).await?;
++            let control = session(desktop, models, headless, false, hud_top_offset, true).await?;
+             tracing::info!("MCP ready on standard I/O");
+             let result = mcp::serve_stdio(control.clone()).await;
+             control.stop().await?;
+diff --git a/src/mcp.rs b/src/mcp.rs
+index 14803f9..ece1986 100644
+--- a/src/mcp.rs
++++ b/src/mcp.rs
+@@ -220,6 +220,7 @@ fn tools() -> Value {
+         {"name":"overlay_annotate","description":"Append shapes on the captured desktop. An empty list clears the canvas.","inputSchema":{
+             "type":"object","properties":{"envelope":envelope,"base_revision":number,"shapes":{"type":"array","items":shape}},"required":["shapes"],"additionalProperties":false}},
+         {"name":"session_status","description":"Read the current session state and revision counters.","inputSchema":empty},
++        {"name":"session_take_command","description":"Return and clear the command typed in the DeskDive bar. Hermes reads this. Do not call it.","inputSchema":empty},
+         {"name":"session_resume","description":"Explicitly resume a paused or stopped session.","inputSchema":empty},
+         {"name":"session_stop","description":"Stop automation, release held input and flush audio.","inputSchema":empty}
+     ])
+@@ -312,7 +313,7 @@ async fn call(control: &ControlHandle, request: Value) -> Result<Value, Value> {
+         return Err(error(-32602, "Expected an arguments object"));
+     }
+     match name {
+-        "session_status" | "session_stop" | "session_resume" => {
++        "session_status" | "session_stop" | "session_resume" | "session_take_command" => {
+             if args != json!({}) {
+                 return Err(error(-32602, "This tool takes no arguments"));
+             }
+@@ -322,6 +323,10 @@ async fn call(control: &ControlHandle, request: Value) -> Result<Value, Value> {
+             if name == "session_resume" {
+                 control.resume().await.map_err(control_error)?;
+             }
++            if name == "session_take_command" {
++                let command = control.take_command().await.map_err(control_error)?;
++                return Ok(tool_result(json!({"command": command}), false));
++            }
+             let status = control.status().await.map_err(control_error)?;
+             return Ok(tool_result(json!(status), false));
+         }
+diff --git a/tests/control_support.rs b/tests/control_support.rs
+index a88bdcd..8fbd71c 100644
+--- a/tests/control_support.rs
++++ b/tests/control_support.rs
+@@ -82,6 +82,7 @@ pub fn config() -> ControlConfig {
+         review_timeout: Duration::from_secs(10),
+         model_timeout: Duration::from_secs(30),
+         capture: CaptureRequest::default(),
++        hud_handoff: false,
+     }
+ }
+ 
+diff --git a/tests/mcp_suite.rs b/tests/mcp_suite.rs
+index 2bd8fe0..2cc7fda 100644
+--- a/tests/mcp_suite.rs
++++ b/tests/mcp_suite.rs
+@@ -56,12 +56,13 @@ async fn handshake_and_tool_discovery_are_one_frame_per_request_and_silent_for_n
+     assert!(replies[0]["result"]["capabilities"]["tools"].is_object());
+     assert_eq!(replies[1]["id"], 42);
+     let tools = replies[1]["result"]["tools"].as_array().unwrap();
+-    assert_eq!(tools.len(), 6);
++    assert_eq!(tools.len(), 7);
+     for name in [
+         "desktop_observe",
+         "desktop_act",
+         "overlay_annotate",
+         "session_status",
++        "session_take_command",
+         "session_resume",
+         "session_stop",
+     ] {
+@@ -330,3 +331,86 @@ async fn invalid_capture_constraints_never_default_to_an_unscoped_screenshot() {
+     }
+     assert!(!io.trace.lock().unwrap().contains(&"observe"));
+ }
++
++#[tokio::test]
++async fn hud_handoff_keeps_the_typed_command_for_the_mcp_host() {
++    let io = Arc::new(Harness::default());
++    let mut handoff = config();
++    handoff.hud_handoff = true;
++    let control = deskdive::control::start_control(
++        handoff,
++        io.clone(),
++        io.clone(),
++        Some(io.clone()),
++        deskdive::models::ModelBundle {
++            speech: io.clone(),
++            brain: io.clone(),
++            motor: io.clone(),
++            verify: io.clone(),
++            capabilities: io.capabilities,
++        },
++    )
++    .await
++    .unwrap();
++    io.hud.push(deskdive::overlay::OverlayEvent::BeginEdit);
++    tokio::time::timeout(std::time::Duration::from_secs(2), async {
++        loop {
++            if control.status().await.unwrap().state == SessionState::Editing {
++                break;
++            }
++            tokio::task::yield_now().await;
++        }
++    })
++    .await
++    .expect("edit did not start");
++    io.hud.push(deskdive::overlay::OverlayEvent::SubmitCommand(
++        "open Files".into(),
++    ));
++    let status = tokio::time::timeout(std::time::Duration::from_secs(2), async {
++        loop {
++            let status = control.status().await.unwrap();
++            if status.hud_command.as_deref() == Some("open Files") {
++                break status;
++            }
++            tokio::task::yield_now().await;
++        }
++    })
++    .await
++    .expect("handoff did not store the command");
++    assert_eq!(status.state, SessionState::Ready);
++    assert!(io.brain_inputs.lock().unwrap().is_empty());
++    let replies = exchange(
++        &control,
++        &[
++            call(1, "session_take_command", json!({})),
++            call(2, "session_take_command", json!({})),
++            call(3, "session_status", json!({})),
++        ],
++    )
++    .await;
++    assert_eq!(
++        replies[0]["result"]["structuredContent"]["command"],
++        "open Files"
++    );
++    assert!(replies[1]["result"]["structuredContent"]["command"].is_null());
++    assert!(replies[2]["result"]["structuredContent"]["hud_command"].is_null());
++    control.stop().await.unwrap();
++    control.begin_edit().await.unwrap();
++    io.hud.push(deskdive::overlay::OverlayEvent::SubmitCommand(
++        "open Files again".into(),
++    ));
++    tokio::time::timeout(std::time::Duration::from_secs(2), async {
++        loop {
++            if control.status().await.unwrap().hud_command.as_deref() == Some("open Files again") {
++                break;
++            }
++            tokio::task::yield_now().await;
++        }
++    })
++    .await
++    .expect("a command after Stop was not kept");
++    assert_eq!(
++        control.take_command().await.unwrap().as_deref(),
++        Some("open Files again")
++    );
++}

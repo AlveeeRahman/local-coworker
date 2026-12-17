@@ -1,0 +1,40 @@
+name: Bug report
+description: The installer or the installed agent does something it should not, or fails.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For anything that could be misused (a way to run code, read a key or write outside the install folder), do not open an issue. Report it privately through the Security tab, as SECURITY.md says.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `./kit.sh --version`, and the commit if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact command. Leave out keys and tokens.
+    validations:
+      required: true
+  - type: textarea
+    id: probe
+    attributes:
+      label: Machine
+      description: The output of `./kit.sh probe`. It lists hardware and tool versions; read it before you paste it.
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Doctor output and the end of the log
+      description: "`kit doctor`, and the last 50 lines of `<install>/logs/kit.log`. Check they hold no key before you paste them."
+      render: text
