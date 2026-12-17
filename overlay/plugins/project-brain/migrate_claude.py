@@ -19,15 +19,22 @@ def _names(filename: str) -> set:
 
 
 SKIP = _names("project-brain-skip.txt")
-EXISTING = {"agent-reach", "import-memory", "pdf", "local-pdf"}
+# Hermes equivalents for Claude-only tools, appended to a skill of that name when it is imported.
 OVERRIDES = {
     "built-in-browser": "Use Hermes `browser_exec` for browser interaction or the installed Playwright checks for repeatable tests. Claude's browser tabs, sessions, and permissions do not transfer.",
     "chrome-browser": "Use Hermes `browser_exec`, or Playwright for repeatable tests. Claude-in-Chrome's browser extension and logged-in Chrome session are not available here.",
-    "computer-use": "Hermes browser control only covers web pages. For local engineering use `terminal`, `read_file`, `patch` and `write_file`; do not claim access to arbitrary desktop applications.",
+    "computer-use": "Use the DeskDive desktop tools when they are installed; otherwise Hermes browser control only covers web pages. Do not claim access to desktop applications you cannot reach.",
     "google-workspace": "Claude's Google connectors are not installed. Use connected Hermes tools only if separately configured; otherwise work on local files or return the prepared draft.",
-    "mr-tiger": "TigerOCR MCP is not configured in Hermes. For local OCR check for `pdftotext` and `tesseract`; otherwise identify the missing engine. Do not send private files to an external service by default.",
     "deep-research": "Use Hermes web search and extraction, then check primary sources. If search is unavailable, state that instead of substituting unsupported connectors.",
 }
+
+
+def existing() -> set:
+    """Skill names this install already has. An import never replaces one of them."""
+    return {path.parent.name for path in (HOME / "skills").glob("**/SKILL.md")
+            if "claude-import" not in path.parts}
+
+
 SKIP_NOTES = {"memory.md"} | _names("project-brain-skip-notes.txt")
 
 
@@ -74,10 +81,11 @@ def projects() -> dict:
 def migrate_skills():
     converted = []
     skipped = []
+    have = existing()
     paths = sorted({p for pattern in ("skills/*/SKILL.md", "skills/synced/*/*/SKILL.md") for p in SOURCE.glob(pattern)})
     for path in paths:
         name = path.parent.name
-        if name in SKIP or name in EXISTING or path.resolve() != path:
+        if name in SKIP or name in have or path.resolve() != path:
             skipped.append(name)
             continue
         source = path.read_text(encoding="utf-8")
@@ -150,6 +158,6 @@ if __name__ == "__main__":
     skills, skipped_skills = migrate_skills()
     notes, skipped_notes = migrate_notes()
     print(f"Skills ({len(skills)}): {', '.join(skills)}")
-    print(f"Not copied: {', '.join(skipped_skills)}; Hermes adapters: {', '.join(sorted(EXISTING))}")
+    print(f"Not copied (already present, filtered or malformed): {', '.join(skipped_skills) or 'none'}")
     print(f"Project notes ({len(notes)}): {', '.join(f'{project}/{name}' for project, name in notes)}")
     print(f"Unmapped or filtered project notes: {', '.join(skipped_notes) or 'none'}")

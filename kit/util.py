@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
-USER_AGENT = "coworker-kit"
+USER_AGENT = "local-coworker"
 
 
 class KitError(Exception):

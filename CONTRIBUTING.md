@@ -42,7 +42,7 @@ A profile is used only on a machine whose GPU name, VRAM, RAM (rounded to 8 GiB)
 
 ```bash
 python3 -m unittest discover -s tests        # 31 tests, a second or less
-./install.sh --yes --dry-run --root /tmp/kit-test
+./install.sh --yes --dry-run --root /tmp/coworker-test
 ```
 
 Keep a pull request to one concern. For a new platform, a new engine or a change to the answers-file format, open an issue first.

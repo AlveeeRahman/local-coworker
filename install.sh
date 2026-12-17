@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Coworker Kit installer.
+# Local Coworker installer.
 #
 #   ./install.sh                 ask a few questions, then install
 #   ./install.sh --dry-run       show what would be done and change nothing
@@ -48,7 +48,7 @@ main() {
     exit 1
   fi
   version="$("$python" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
-  echo "Coworker Kit installer (Python $version)"
+  echo "Local Coworker installer (Python $version)"
   export KIT_PYTHON="$python"
   exec env PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" "$python" -m kit install "$@"
 }

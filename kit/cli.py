@@ -12,7 +12,7 @@ from . import __version__, catalog, cloud, doctor, fit, hf, llmfit, probe, stage
 from .context import Context
 from .util import KitError, Runner, human, say, step, warn
 
-ROOT_NOTE = Path.home() / ".config" / "coworker-kit" / "root"
+ROOT_NOTE = Path.home() / ".config" / "local-coworker" / "root"
 INSTALL_ORDER = ["hermes", "engine", "keys", "overlay", "addons", "models", "browser", "desktop", "voice",
                  "listen", "roles", "service"]
 
@@ -383,7 +383,7 @@ def cmd_repin(args) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="kit", description="Install and maintain a local Hermes agent.")
-    parser.add_argument("--version", action="version", version=f"coworker-kit {__version__}")
+    parser.add_argument("--version", action="version", version=f"local-coworker {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     def common(p, install=False):

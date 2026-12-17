@@ -17,7 +17,7 @@ from . import catalog, cloud, fit, hf, profiles
 from .context import Context
 from .util import KitError, download, human, output, say, sha256_file, step, warn, which
 
-LAUNCH_SKILLS = ["engineering-loop", "agent-reach", "obsidian", "project-brain"]
+LAUNCH_SKILLS = ["engineering-loop", "obsidian", "project-brain"]
 
 
 # --------------------------------------------------------------------------- git helpers
@@ -390,6 +390,12 @@ exec "$HERMES_HOME/hermes-agent/.hermes/bin/hermes" ${skills:+--skills "$skills"
 
 def launch_skills(ctx: Context) -> list[str]:
     skills = list(LAUNCH_SKILLS)
+    # Keep skills the user added to the launcher themselves.
+    try:
+        current = (ctx.root / "bin" / ".launch-skills").read_text(encoding="utf-8").strip().split(",")
+        skills += [name for name in current if name and name not in skills and re.fullmatch(r"[\w:.-]+", name)]
+    except OSError:
+        pass
     components = ctx.state().get("components", {})
     if "desktop" in components or "browser" in components or ctx.options.get("desktop") or ctx.options.get("browser"):
         skills.append("desktop-control")
@@ -404,8 +410,7 @@ def stage_overlay(ctx: Context) -> None:
     ctx.runner.write(ctx.root / "bin" / "coworker", COWORKER, mode=0o755)
     ctx.runner.write(ctx.root / "bin" / ".launch-skills", ",".join(launch_skills(ctx)) + "\n")
     ctx.runner.copy(overlay / "plugins" / "project-brain", ctx.root / "plugins" / "project-brain")
-    for skill in ("software-development/engineering-loop", "software-development/project-brain",
-                  "research/agent-reach"):
+    for skill in ("software-development/engineering-loop", "software-development/project-brain"):
         ctx.runner.copy(overlay / "skills" / skill, ctx.root / "skills" / skill)
     ctx.runner.copy(overlay / "checks", ctx.root / "checks")
     soul = ctx.root / "SOUL.md"

@@ -187,7 +187,7 @@ class Dialog(Plain):
 
     WIDTH = 96
 
-    def __init__(self, title: str = "Coworker Kit"):
+    def __init__(self, title: str = "Local Coworker"):
         super().__init__()
         self.title = title
         self.binary = which("whiptail")
@@ -199,7 +199,7 @@ class Dialog(Plain):
         tty = os.open("/dev/tty", os.O_RDWR)
         try:
             done = subprocess.run([self.binary, "--title", self.title, "--backtitle",
-                                   "Coworker Kit installer   (Tab moves, Space selects, Esc goes back)",
+                                   "Local Coworker installer   (Tab moves, Space selects, Esc goes back)",
                                    *args], stdin=tty, stdout=tty, stderr=subprocess.PIPE, text=True)
         finally:
             os.close(tty)

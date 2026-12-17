@@ -1,15 +1,15 @@
-# Coworker Kit
+# Local Coworker
 
 One folder that installs a local AI agent: [Hermes Agent](https://github.com/NousResearch/hermes-agent) with local models, project memory, a web browser, desktop control and voice. It reproduces a setup that was built and tested by hand on one workstation, so the next machine does not need the same week of work.
 
 **Linux only for now.** macOS and Windows are not supported yet, and testers are wanted: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-This is an independent project. It is not made or endorsed by Nous Research; it installs their open-source agent and adds to it. The name is a working title.
+This is an independent project. It is not made or endorsed by Nous Research; it installs their open-source agent and adds to it.
 
 ## Install
 
 ```bash
-cd coworker-kit
+cd local-coworker
 ./install.sh
 ```
 
