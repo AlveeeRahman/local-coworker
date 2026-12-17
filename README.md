@@ -159,7 +159,7 @@ A plugin acts on every turn, so none is on unless you pick it at the "Extra plug
 | `planning-with-files` | Keeps a plan, findings and progress in files in the project and shows the active plan to the agent each turn; start one with `/pwf` | [OthmanAdi/planning-with-files](https://github.com/OthmanAdi/planning-with-files) v3.33.0, MIT | It adds its plan to every turn of a project that has one |
 | `hermes-lcm` | Replaces Hermes's context compression with a store the agent can search and expand, so detail from early in a long chat can be recovered | [stephenschoettler/hermes-lcm](https://github.com/stephenschoettler/hermes-lcm) v1.0.0-rc.1, MIT | It is a release candidate that replaces a core part of Hermes, and its authors list Hermes below 1.0 as supported while this kit pins 1.0.4. Treat it as experimental |
 
-CI installs both at their pinned commits and checks that Hermes lists them and that their code imports. Neither has been used in a conversation here.
+CI installs both at their pinned commits on Hermes 1.0.4 and runs Hermes's own `plugins doctor` on each. `planning-with-files` passes cleanly: 4 tools and 3 hooks registered. `hermes-lcm` imports and registers its 3 hooks, but the doctor reports that none of the 15 tools its manifest declares were registered the ordinary way (the plugin says it offers them through the context engine instead), so whether the agent can reach its recall tools on this Hermes is not established. Neither has been used in a conversation here.
 
 ### One role for each skill
 
