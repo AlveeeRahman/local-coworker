@@ -10,7 +10,7 @@ Say what you found, which commit you looked at (`git rev-parse HEAD`), and how t
 
 ## What the installer does
 
-- **It never runs `sudo`.** When something needs root (a system package), it names the command and stops. Everything else goes into one folder you choose, plus links in `~/.local/bin`.
+- **It never runs `sudo`,** and it hides `sudo` from the Hermes installer and Hermes commands it runs. That matters because Hermes's own installer would otherwise install a missing system library (`libatomic1`) with `sudo -n` on a machine where sudo needs no password. When something needs root, this installer names the command and stops. It writes into one folder you choose, plus links in `~/.local/bin`, a note of the install folder in `~/.config/local-coworker/root`, and the `uv` and `npm` caches. Hermes's installer also adds `~/.local/bin` to your shell's `PATH` if it is missing.
 - **Everything it runs is pinned.** Hermes Agent, Tandem.cpp, DeskDive, Ponytail, Superpowers, Humanizer and Caveman are checked out at full commit hashes. The Hermes installer script is checked against a SHA-256 before it is run. The browser tool is installed with `npm ci --ignore-scripts` from a lock file with integrity hashes. The two Python environments it creates (speech and speech recognition) are installed with `--require-hashes` from lock files. `pins.json` and `locks/` hold all of it.
 - **Model files are checked.** Every file in the tested catalogue, the speech model and the recognition model is pinned to a repository commit, a byte size and a SHA-256, and is verified after download. A file that fails is deleted. A model you add by link is read from the commit its branch points at when you add it, and verified against the checksums Hugging Face lists for that commit.
 - **A local file is not trusted because of its name.** With `--models-from`, a file is linked only if it matches the pinned checksum, or, where no checksum is known, has exactly the wanted name and size.
@@ -35,6 +35,7 @@ Say what you found, which commit you looked at (`git rev-parse HEAD`), and how t
 
 - The Hermes installer itself downloads Python, Node, ffmpeg and a browser. It verifies them against its own lock file; this project relies on that and pins only the installer.
 - Building Tandem.cpp and DeskDive compiles C++ and Rust from the pinned commits with your compilers. Their build scripts run as you.
+- **The speech engine's dependencies have known advisories.** The `qwen-tts` package requires exactly `transformers 4.57.3` and `accelerate 1.12.0`, and brings in `pillow` and `orjson` through a web demo this kit never starts; all four have published advisories, and none can be raised without breaking the package. Spoken replies are off by default. When on, that environment reads only the checksum-pinned speech model and the text of the agent's reply. Dependabot watches the lock file.
 - Tested on one machine. Behaviour on other hardware, on Wayland, on macOS or Windows is unknown; the installer refuses to start outside Linux x86_64.
 
 ## Supply chain

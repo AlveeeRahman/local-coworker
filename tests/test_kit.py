@@ -2,8 +2,10 @@
 
 import json
 import os
+import shutil
 import stat
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -13,6 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from kit import catalog, cloud, config_merge, fit, gguf, hf, llmfit, profiles, ui, util, wizard  # noqa: E402
 from kit.util import KIT_ROOT, KitError, Runner, load_json  # noqa: E402
+from kit import stages  # noqa: E402
+from kit.context import Context  # noqa: E402
 
 GIB = 1 << 30
 
@@ -572,6 +576,29 @@ class Running(unittest.TestCase):
             self.assertIsNone(runner.run(["false"]))
             self.assertEqual(os.listdir(tmp), [])
             self.assertEqual(len(runner.planned), 4)
+
+
+class NoRoot(unittest.TestCase):
+    def test_sudo_is_hidden_from_what_the_installer_runs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ctx = Context(root=Path(folder), runner=Runner(), ui=ui.Answers({}), hw=machine(20, 60), options={})
+            env = dict(os.environ, **ctx.env())
+            found = shutil.which("sudo", path=env["PATH"])
+            self.assertEqual(Path(found).parent, Path(folder) / "cache" / "kit" / "no-sudo")
+            done = subprocess.run(["sudo", "-n", "true"], env=env, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 1)
+            self.assertIn("hidden", done.stderr)
+
+    def test_a_dry_run_writes_no_stand_in(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ctx = Context(root=Path(folder), runner=Runner(dry_run=True), ui=ui.Answers({}), hw=machine(20, 60),
+                          options={})
+            ctx.env()
+            self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def test_a_missing_system_library_is_noticed(self):
+        self.assertTrue(stages._has_library("libc.so.6"))
+        self.assertFalse(stages._has_library("libdoes-not-exist.so.9"))
 
 
 if __name__ == "__main__":

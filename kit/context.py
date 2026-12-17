@@ -79,7 +79,20 @@ class Context:
         return self.checkout / ".hermes" / "bin" / "hermes"
 
     def env(self) -> dict:
-        return {"HERMES_HOME": str(self.root)}
+        """Environment for everything run on Hermes's behalf. ``sudo`` is hidden from it.
+
+        Hermes's own installer and package manager install a missing system
+        library with ``sudo -n`` when sudo needs no password. This kit promises
+        not to act as root, so those programs find a ``sudo`` that refuses.
+        """
+        mask = self.root / "cache" / "kit" / "no-sudo"
+        if not self.runner.dry_run and not (mask / "sudo").exists():
+            mask.mkdir(parents=True, exist_ok=True)
+            (mask / "sudo").write_text("#!/bin/sh\n"
+                                       'echo "sudo is hidden from the Local Coworker installer; '
+                                       'run the command yourself" >&2\nexit 1\n')
+            (mask / "sudo").chmod(0o755)
+        return {"HERMES_HOME": str(self.root), "PATH": f"{mask}{os.pathsep}{os.environ.get('PATH', '')}"}
 
     def hermes(self, *args, check=True, capture=False, stdin=None, quiet=False):
         if not self.runner.dry_run and not self.hermes_bin.exists():

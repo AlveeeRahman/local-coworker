@@ -88,6 +88,11 @@ def stage_hermes(ctx: Context) -> None:
         for tool in ("git", "curl"):
             if not which(tool):
                 raise KitError(f"{tool} is needed to install Hermes. Install it and run again.")
+        if not _has_library("libatomic.so.1"):
+            # Hermes would install this itself with sudo. This kit does not act as root, so it stops and says so.
+            raise KitError("the Node.js runtime Hermes ships needs the system library libatomic.so.1, which is "
+                           "missing here.\n  Ubuntu or Debian: sudo apt install libatomic1\n"
+                           "  Fedora: sudo dnf install libatomic\nThen run this again.")
         cache = ctx.root / "cache" / "kit"
         installer = cache / f"hermes-install-{pin['commit'][:12]}.sh"
         if not ctx.runner.dry_run:
@@ -104,6 +109,15 @@ def stage_hermes(ctx: Context) -> None:
                        env=ctx.env())
     apply_patches(ctx, ctx.checkout, ctx.kit / "patches" / "hermes-agent", pin["patches"])
     ctx.mark("hermes", commit=pin["commit"], version=pin["version"])
+
+
+def _has_library(name: str) -> bool:
+    """True when the dynamic linker knows ``name``, or when that cannot be asked (no ldconfig)."""
+    for tool in ("ldconfig", "/sbin/ldconfig", "/usr/sbin/ldconfig"):
+        listing = output([tool, "-p"]) if (which(tool) or Path(tool).exists()) else None
+        if listing:
+            return name in listing
+    return True
 
 
 # --------------------------------------------------------------------------- engine

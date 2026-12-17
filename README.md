@@ -24,7 +24,7 @@ The installer scans the machine, asks its questions on a full-screen terminal in
 ./install.sh --ui plain           # numbered prompts; also: tui (default), dialog (whiptail), none
 ```
 
-Everything goes into one folder (default `~/coworker`) plus five links in `~/.local/bin`: `coworker`, `hermes-coworker`, `hermes-loop`, `hermes-brain` and `kit`. A link that already belongs to another install is left alone.
+Everything goes into one folder (default `~/coworker`) plus five links in `~/.local/bin`: `coworker`, `hermes-coworker`, `hermes-loop`, `hermes-brain` and `kit`. A link that already belongs to another install is left alone. Three other things are written outside that folder: a one-line note of where the install is (`~/.config/local-coworker/root`), the download caches of `uv` and `npm`, and, if `~/.local/bin` is not on your `PATH`, one line that Hermes's installer adds to your shell's startup file.
 
 **Needs:** Python 3.9+, `git`, `curl`. An NVIDIA GPU with `cmake`, `gcc` and the CUDA toolkit (`nvcc`) to build the Tandem engine; Rust 1.89+ for desktop control. The installer names what is missing and how to get it.
 
@@ -123,7 +123,7 @@ Hermes starts only its own packaged engine and decides every model's launch sett
 
 Speech and listening both run on the CPU, so they never compete with the chat model for the GPU.
 
-- **Listening** defaults to NVIDIA's Nemotron streaming model (ONNX, 730 MB). On the test host it transcribed a six-second clip in about two seconds, with punctuation. It is English only; choose a Whisper model for other languages.
+- **Listening** defaults to NVIDIA's Nemotron streaming model (ONNX, 730 MB). On the test host it transcribed an eight-second clip in about two seconds, with punctuation. It is English only; choose a Whisper model for other languages.
 - **Text processing.** What you say is tidied before it becomes the message: spacing, capitals, and your own word list. Put one rule per line in `<install>/voice-dictionary.txt`, for example `desk dive => DeskDive`. Spoken commands ("new line", "comma") are available with `--commands` on the transcriber.
 - **Speaking** defaults to Qwen3-TTS, which copies a voice from a short clip you record. Piper and KittenTTS are much lighter.
 
@@ -133,7 +133,7 @@ Before a download only the file size is known, so the verdict is coarse: *fits o
 
 ### What was measured
 
-On the test host, one browser task (open a page, click a link, report the heading) took 100 s on Qwen3.8 27B before tuning, 75 s after, and 17 to 25 s on Qwen4 35B-A3B at low reasoning. The tools took about a second of each run; the model took the rest. That is why the installer prefers Qwen4 on hardware that can run it and sets it to think briefly. `overlay/checks/speed/` has the scripts.
+On the test host, one browser task (open a page, click a link, report the heading) took 100 s on Qwen3.8 27B before tuning, 75 s after, and 17 to 25 s on Qwen4 35B-A3B at low reasoning once the model was loaded (33 to 84 s when the run also had to load it). The tools took about a second of each run; the model took the rest. That is why the installer prefers Qwen4 on hardware that can run it and sets it to think briefly. `overlay/checks/speed/` has the scripts.
 
 ## What has been tested, and what has not
 
@@ -144,7 +144,7 @@ On one host (Ryzen 9 9950X, 60 GiB RAM, RTX 4000 Ada 20 GiB, Ubuntu 24.04, X11):
 - A full `--dry-run` through every way of asking questions.
 - `kit models verify`: all seven catalogue models match Hugging Face by repository, file path and byte size.
 - `kit doctor` against the hand-built install this kit was extracted from.
-- These stages run for real: models (linking existing files), keys, roles, overlay, voice typing, trace log. The launch profile the kit wrote equals the hand-built one, and voice typing transcribed recordings correctly through Hermes.
+- These stages run for real: models (linking existing files that match their pinned checksums, downloading one that did not), keys, roles, overlay, voice typing, trace log. The launch profile the kit wrote equals the hand-built one. A sentence spoken by the kit's speech engine came back from voice typing word for word; a recording of a person came back as punctuated text that nobody has checked against a script.
 - Every patch applies to a clean checkout at its pinned commit.
 
 CI runs the unit tests on Python 3.9, 3.12 and 3.13, the dry runs, and a real install on a clean machine with no GPU: see the Actions tab for its current state.
