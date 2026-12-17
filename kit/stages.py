@@ -395,20 +395,57 @@ def stage_profiles(ctx: Context) -> None:
         return
     installed = []
     ram = ctx.hw.get("ram_bytes", 0)
-    for model_id, record in (ctx.state().get("models") or {}).items():
+    state = ctx.state()
+    # A window the user chose stays chosen: it is kept in the state file and used again by
+    # `kit profiles`, `kit refresh` and the next model that is added.
+    if "context_window" in ctx.options:
+        state["context_window"] = ctx.options["context_window"]
+    requested = state.get("context_window")
+    requested = int(requested) if str(requested or "").isdigit() else None
+    chosen = ctx.options.get("context_window_for")
+    if chosen:
+        model_id, window = chosen
+        if model_id not in (state.get("models") or {}):
+            raise KitError(f"'{safe_text(model_id)}' is not an installed model. `kit list` shows them.")
+        windows = state.setdefault("context_windows", {})
+        if window is None:
+            windows.pop(model_id, None)
+        else:
+            windows[model_id] = window
+    per_model = {name: int(value) for name, value in (state.get("context_windows") or {}).items()
+                 if str(value).isdigit()}
+    for model_id, record in (state.get("models") or {}).items():
         moe = record.get("kind") == "moe"
         needs = record.get("engine") == "tandem" or (bool(record.get("projector")) and catalog.by_id(model_id) is None)
+        if "cache_per_token" not in record and not ctx.runner.dry_run:
+            record["cache_per_token"], native = _header_costs(ctx, record)
+            record["native_context"] = record.get("native_context") or native
         installed.append({"id": model_id, "files": [{"bytes": record.get("bytes", 0)}], "moe": moe,
                           "projector_name": record.get("projector"), "needs_profile": needs,
                           "native_context": record.get("native_context", 0),
+                          "cache_per_token": record.get("cache_per_token", 0),
                           "larger_than_ram": record.get("bytes", 0) > ram})
-    doc = profiles.build(ctx.hw, engine, installed)
+    if not ctx.runner.dry_run:
+        ctx.save_state(state)
+    doc = profiles.build(ctx.hw, engine, installed, requested=requested, per_model=per_model)
     import json
     ctx.runner.write(ctx.runtime_dir / "launch-profiles.json", json.dumps(doc, indent=2) + "\n")
-    estimated = [mid for mid, entry in doc["models"].items() if (entry.get("evidence") or {}).get("estimated")]
-    if estimated:
-        say("  estimated launch settings (not yet measured here): " + ", ".join(estimated))
+    for mid, entry in doc["models"].items():
+        say(f"  {mid}: context window {entry['window']:,} tokens"
+            + (" (estimated, not yet measured here)" if (entry.get("evidence") or {}).get("estimated") else " (measured)"))
     apply_reasoning(ctx)
+
+
+def _header_costs(ctx: Context, record: dict) -> tuple[int, int]:
+    """What one token of context costs for an installed model, and the context it was trained
+    for, read from the header of its first file. (0, 0) when the file cannot be read."""
+    from . import gguf
+    try:
+        first = ctx.models_dir / str((record.get("files") or [""])[0]).rsplit("/", 1)[-1]
+        header = gguf.profile(gguf.read_local(first.resolve()))
+        return profiles.cache_bytes_per_token(header), int(header.get("native_context") or 0)
+    except (KitError, OSError, ValueError, TypeError, IndexError):
+        return 0, 0
 
 
 def apply_reasoning(ctx: Context) -> None:

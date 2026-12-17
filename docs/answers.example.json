@@ -5,6 +5,7 @@
   "models": ["Qwen4-35B-A3B-UD-IQ4_XS", "Qwen3.8-27B-UD-Q4_K_M"],
   "model_links": [],
   "vision": true,
+  "context_window": "auto",
   "components": ["memory", "addons", "skills", "browser", "desktop", "voice", "listen"],
   "skill_packs": ["doublecheck", "research-hound", "skill-vision", "agent-oracle", "pm-ba", "hermes-optional", "avoid-ai-writing"],
   "tts": "qwen3-tts",

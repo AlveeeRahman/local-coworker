@@ -477,6 +477,16 @@ def cmd_adopt(args) -> int:
 
 def cmd_profiles(args) -> int:
     ctx = make_context(args)
+    if args.context is not None:
+        if args.context != "auto" and not (args.context.isdigit() and int(args.context) >= 2048):
+            raise KitError("--context takes a number of tokens, such as 272000 or 131072, or the word auto")
+        window = None if args.context == "auto" else int(args.context)
+        if args.model:
+            ctx.options["context_window_for"] = (args.model, window)
+        else:
+            ctx.options["context_window"] = window
+    elif args.model:
+        raise KitError("--model goes with --context: kit profiles --model ID --context 131072")
     stages.stage_profiles(ctx)
     say(f"  wrote {ctx.runtime_dir / 'launch-profiles.json'}. Restart to apply: coworker gateway restart --detach")
     return 0
@@ -733,6 +743,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_adopt)
     p = sub.add_parser("profiles", help="rewrite the launch profiles for the installed models")
     common(p)
+    p.add_argument("--context", metavar="TOKENS",
+                   help="context window for every model, such as 272000 or 131072; auto picks the largest that fits")
+    p.add_argument("--model", metavar="ID", help="with --context: change the window of this one model only")
     p.set_defaults(func=cmd_profiles)
     p = sub.add_parser("update", help="replace the kit with the newest release and bring the install in line")
     common(p)

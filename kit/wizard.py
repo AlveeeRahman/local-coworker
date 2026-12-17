@@ -268,6 +268,20 @@ def ask(ui, hw: dict, options: dict, token: str | None = None) -> dict:
         options["vision"] = ui.confirm("vision", "Let models read images and screenshots?", default=True,
                                        detail="Downloads a projector of about 1 GB for each model that has one. "
                                               "Needed for desktop control.")
+        window = ui.choose("context_window", "How much should a model keep in view at once (its context window)?",
+                           [("auto", "Automatic: the largest that fits this machine, up to 272K tokens (recommended)"),
+                            ("272000", "272K tokens: long sessions and large files; needs the most GPU memory"),
+                            ("131072", "128K tokens"),
+                            ("65536", "65K tokens"),
+                            ("32768", "32K tokens: for small GPUs")],
+                           default=str(options.get("context_window") or "auto"),
+                           detail="A larger window lets the agent hold more of a conversation and more files before "
+                                  "it has to summarise. Each token in the window takes GPU memory. Automatic reads "
+                                  "each model's own header, works out what a token costs, and picks the largest of "
+                                  "272K, 200K, 128K, 65K and 32K that fits beside the model; a fixed size is given to "
+                                  "every model, up to what each was trained for, and may not load if it does not "
+                                  "fit. Change it later with `kit profiles --context`.")
+        options["context_window"] = None if window == "auto" else int(window)
 
     # ---- cloud keys
     ui.section("Cloud keys")
@@ -376,6 +390,10 @@ def plan_text(hw: dict, options: dict) -> str:
     if options.get("brain") != "cloud":
         lines.append("Engine           " + ("Tandem, built here from source (about 10 minutes)" if options.get("tandem")
                                             else "Hermes's own llama.cpp"))
+    if options.get("brain") != "cloud":
+        lines.append("Context window   " + (f"{int(options['context_window']):,} tokens for every model"
+                                            if options.get("context_window")
+                                            else "automatic: the largest that fits each model, up to 272K"))
     if options.get("keys"):
         lines.append("Cloud keys       " + ", ".join(sorted(options["keys"])))
     tools = [name for name in ("memory", "addons", "skills", "plugins", "browser", "desktop", "voice", "listen",

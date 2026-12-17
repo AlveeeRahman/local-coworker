@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.0.2 - 2026-12-17
+
+- The context window is chosen from each model's own header and the machine's VRAM: the largest of 272K, 200K, 128K, 65K and 32K whose cache fits beside the model. Before, it was a guess from VRAM alone for mixture-of-experts models and a fixed 65K for dense ones.
+- The installer asks about it (automatic by default), and `kit profiles --context TOKENS|auto [--model ID]` changes it afterwards. A chosen window is remembered across `kit profiles`, `kit refresh` and added models.
+- The profiles stage prints each model's window and whether it was measured or estimated.
+
 ## 1.0.1 - 2026-12-17
 
 Documentation only.

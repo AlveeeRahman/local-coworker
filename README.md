@@ -50,6 +50,7 @@ Everything goes into one folder (default `~/coworker`) plus five links in `~/.lo
 | | Which tested models | The ones recommended for this machine |
 | | Look for others | Only if nothing recommended fits |
 | | Read images and screenshots | Yes |
+| | Context window: automatic, 272K, 128K, 65K or 32K tokens | Automatic: the largest that fits, up to 272K |
 | Cloud keys | Anthropic, OpenAI, OpenRouter, Gemini, Hugging Face token | None |
 | Tools | Memory, add-ons, skill packs, browser | On |
 | | Desktop control, spoken replies, voice typing, trace log, start at login | Off |
@@ -57,6 +58,8 @@ Everything goes into one folder (default `~/coworker`) plus five links in `~/.lo
 | Review | Install, change something, or cancel | |
 
 **Engine.** Tandem keeps a large model's experts in RAM and caches the busiest on the GPU, so a model bigger than the GPU still runs fast. Hermes's own llama.cpp needs nothing built and is best when the model fits on the GPU.
+
+**Context window.** How much a model keeps in view at once. Each token in the window takes GPU memory, and how much depends on the model: the installer reads each model's header, works out what one token costs, and picks the largest of 272K, 200K, 128K, 65K and 32K whose cache fits beside the model. On the 20 GiB test host that gives the default model (Qwen4 35B-A3B, whose experts sit on the CPU) 272K, and a dense 27B model 65K. The second number is a real limit, not caution: forced to 128K, that model still loaded but ran at 10 tokens a second instead of 18, because more of it had to move off the GPU. You can pick a fixed size at the question, or later with `kit profiles --context 131072`, for one model with `--model ID`, or back to automatic with `--context auto`; restart the agent afterwards. The automatic rule is calibrated on those two measurements from one machine, so on other hardware treat its choice as an estimate, which is how the installer labels it.
 
 **Finding other models.** Three ways: [llmfit](https://github.com/AlexsJones/llmfit) scores models for your hardware; Hugging Face's trending list, filtered to what fits; or a link you paste. A link can be a repository (`user/repo`), one file (`.../blob/main/model.gguf`), a folder (`.../tree/main/UD-IQ4_XS`) or `hf.co/user/repo:Q4_K_M`. The kit reads the file's header over the network, without downloading it, to tell what kind of model it is before judging the fit.
 

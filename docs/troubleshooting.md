@@ -56,6 +56,10 @@ The model is being loaded into memory. One model is held at a time, so switching
 
 Check which model is the default (`kit default`) and how hard it is set to think. `kit default <id> --effort low` or `/effort low` in the chat makes it think briefly. A model that does not fit on the GPU runs partly on the CPU and is several times slower; `kit models catalog` shows the verdict for each.
 
+### The agent forgets the start of a long session, or a model will not load after I raised its context window
+
+`kit profiles` prints the window each model has. A larger one is set with `kit profiles --context 131072` (every model) or `kit profiles --model ID --context 131072` (one model), followed by `coworker gateway restart --detach`. The window's cache has to fit in GPU memory beside the model: if a model stops loading or becomes much slower after a change, go back with `kit profiles --context auto`. Do not edit `runtimes/llamacpp/presets.ini` by hand; Hermes rewrites that file from the launch profiles every time it starts, so a change made there is lost.
+
 ### `kit doctor` says Hermes is not on the pinned commit
 
 `hermes update` moved Hermes to a newer version than this kit was tested with. `kit repin` puts it back and re-applies the patch.

@@ -772,6 +772,70 @@ class SkillPacks(unittest.TestCase):
         self.assertIsNone(stages._skill_elsewhere(ctx, "other", root / "skills" / "upstream" / "other"))
 
 
+class ContextWindow(unittest.TestCase):
+    """The window is worked out from what a token costs and how much VRAM there is."""
+
+    QWEN4 = {"layers": 41, "kv_heads": 2, "key_length": 256, "value_length": 256}       # experts on the CPU
+    DENSE27 = {"layers": 65, "kv_heads": 4, "key_length": 256, "value_length": 256}
+
+    def hw(self, vram_gib, ram_gib=64):
+        return {"vram_mib": vram_gib * 1024, "ram_bytes": ram_gib << 30}
+
+    def test_what_a_token_costs(self):
+        self.assertEqual(profiles.cache_bytes_per_token(self.QWEN4), 44608)
+        self.assertEqual(profiles.cache_bytes_per_token(self.DENSE27), 141440)
+        for unknown in ({}, {"layers": 46, "kv_heads": [0, 0]}, {"layers": 0, "kv_heads": 4}, {"layers": "x"}):
+            self.assertEqual(profiles.cache_bytes_per_token(unknown), 0)
+
+    def test_the_two_measured_points_are_reproduced(self):
+        """On the 20 GiB test host: 272K for the mixture-of-experts default, 65K for a dense 27B model."""
+        moe = profiles.cache_bytes_per_token(self.QWEN4)
+        dense = profiles.cache_bytes_per_token(self.DENSE27)
+        self.assertEqual(profiles.estimate_window(33 << 30, self.hw(20), 1048576, moe, True), 272000)
+        self.assertEqual(profiles.estimate_window(17 << 30, self.hw(20), 262144, dense, False), 65536)
+
+    def test_less_vram_means_a_shorter_window_and_never_more_than_the_model_was_trained_for(self):
+        moe = profiles.cache_bytes_per_token(self.QWEN4)
+        got = [profiles.estimate_window(33 << 30, self.hw(vram), 1048576, moe, True) for vram in (24, 20, 16, 12, 8)]
+        self.assertEqual(got, sorted(got, reverse=True))
+        self.assertEqual(got[0], 272000)
+        self.assertLess(got[-1], 131072)
+        self.assertEqual(profiles.estimate_window(33 << 30, self.hw(24), 100000, moe, True), 65536)
+        self.assertEqual(profiles.estimate_window(80 << 30, self.hw(24, 64), 1048576, moe, True), 131072)   # larger than RAM
+
+    def test_without_a_header_the_old_guess_is_used(self):
+        self.assertEqual(profiles.estimate_window(33 << 30, self.hw(20), 1048576, 0, True), 272000)
+        self.assertEqual(profiles.estimate_window(17 << 30, self.hw(20), 262144, 0, False), 65536)
+
+    def test_a_window_chosen_by_the_user_goes_to_every_model_up_to_its_training(self):
+        engine = {"name": "tandem.cpp", "tag": "b1", "commit": "c"}
+        installed = [
+            {"id": "moe", "files": [{"bytes": 33 << 30}], "moe": True, "needs_profile": True, "native_context": 1048576,
+             "cache_per_token": 44608},
+            {"id": "dense", "files": [{"bytes": 17 << 30}], "moe": False, "needs_profile": False,
+             "native_context": 262144, "cache_per_token": 141440},
+            {"id": "small-native", "files": [{"bytes": 5 << 30}], "moe": False, "needs_profile": False,
+             "native_context": 32768, "cache_per_token": 30000},
+        ]
+        with tempfile.TemporaryDirectory() as empty:
+            auto = profiles.build(self.hw(20), engine, installed, folder=Path(empty))
+            self.assertEqual(list(auto["models"]), ["moe"])                    # the others are left to Hermes
+            self.assertEqual(auto["models"]["moe"]["window"], 272000)
+            self.assertIn("header", auto["models"]["moe"]["evidence"]["note"])
+            fixed = profiles.build(self.hw(20), engine, installed, folder=Path(empty), requested=131072)
+            self.assertEqual({name: entry["window"] for name, entry in fixed["models"].items()},
+                             {"moe": 131072, "dense": 131072, "small-native": 32768})
+            self.assertIn("chosen at install", fixed["models"]["dense"]["evidence"]["note"])
+            self.assertIn("65536", fixed["models"]["dense"]["evidence"]["note"])     # says what would have fitted
+            one = profiles.build(self.hw(20), engine, installed, folder=Path(empty), per_model={"dense": 131072})
+            self.assertEqual({name: entry["window"] for name, entry in one["models"].items()},
+                             {"moe": 272000, "dense": 131072})               # only the named model changes
+            both = profiles.build(self.hw(20), engine, installed, folder=Path(empty), requested=65536,
+                                  per_model={"moe": 272000})
+            self.assertEqual(both["models"]["moe"]["window"], 272000)          # the single-model choice wins
+            self.assertEqual(both["models"]["dense"]["window"], 65536)
+
+
 class NoRoot(unittest.TestCase):
     def test_sudo_is_hidden_from_what_the_installer_runs(self):
         with tempfile.TemporaryDirectory() as folder:
