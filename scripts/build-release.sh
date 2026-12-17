@@ -14,7 +14,8 @@
 set -euo pipefail
 here="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)"
 out="${1:?usage: scripts/build-release.sh OUTDIR}"
-version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$here/kit/__init__.py")"
+# The version is read from the commit too, like everything else that goes into the release.
+version="$(git -C "$here" show HEAD:kit/__init__.py | sed -n 's/^__version__ = "\(.*\)"$/\1/p')"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "error: no version in kit/__init__.py" >&2; exit 1; }
 mkdir -p "$out"
 out="$(cd -- "$out" && pwd -P)"

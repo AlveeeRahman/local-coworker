@@ -10,7 +10,7 @@
 #   curl -fsSL .../get.sh -o get.sh && less get.sh && bash get.sh
 #
 # Environment:
-#   LOCAL_COWORKER_VERSION   install this version (for example 0.1.0) instead
+#   LOCAL_COWORKER_VERSION   install this version (for example 1.0.0) instead
 #   LOCAL_COWORKER_HOME      where the kit itself is kept (default ~/.local/share/local-coworker)
 #   LOCAL_COWORKER_NO_RUN    set to 1 to download and check only
 #   LOCAL_COWORKER_RELEASES  another place to download from (a mirror, or a test server)

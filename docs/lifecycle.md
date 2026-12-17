@@ -27,13 +27,13 @@ curl -fsSL .../get.sh | bash -s -- --yes          # ask nothing, take every defa
 
 | Variable | Effect |
 |---|---|
-| `LOCAL_COWORKER_VERSION=0.1.0` | Install that version instead of the one the script was released with |
+| `LOCAL_COWORKER_VERSION=1.0.0` | Install that version instead of the one the script was released with |
 | `LOCAL_COWORKER_HOME=/some/folder` | Keep the kit there instead of `~/.local/share/local-coworker` |
 | `LOCAL_COWORKER_NO_RUN=1` | Download, check and unpack, but do not start the installer |
 | `LOCAL_COWORKER_REQUIRE_PROVENANCE=1` | Stop unless `gh` verified the build provenance |
 | `LOCAL_COWORKER_RELEASES=https://...` | Download from a mirror with the same layout as GitHub's releases |
 
-To install a fixed version, use that release's own script: `https://github.com/AlveeeRahman/local-coworker/releases/download/v0.1.0/get.sh`.
+To install a fixed version, use that release's own script: `https://github.com/AlveeeRahman/local-coworker/releases/download/v1.0.0/get.sh`.
 
 ## Checking a release yourself
 
@@ -41,7 +41,7 @@ Every release carries `SHA256SUMS` and a Sigstore provenance bundle. From a fold
 
 ```bash
 sha256sum -c SHA256SUMS
-gh attestation verify local-coworker-0.1.0.tar.gz -R AlveeeRahman/local-coworker
+gh attestation verify local-coworker-1.0.0.tar.gz -R AlveeeRahman/local-coworker
 ```
 
 The first proves the files are the ones the release lists. The second proves the archive was built by this repository's release workflow from the tagged commit, which a checksum published next to the file cannot.
@@ -68,7 +68,7 @@ Nothing checks for updates in the background. You are on a version until you run
 The previous version stays in `~/.local/share/local-coworker/versions/`. To go back, point `current` at it:
 
 ```bash
-ln -sfn versions/0.1.0 ~/.local/share/local-coworker/current && kit refresh
+ln -sfn versions/1.0.0 ~/.local/share/local-coworker/current && kit refresh
 ```
 
 Hermes has its own `hermes update`. It moves Hermes past the version this kit was tested with; `kit repin` moves it back.

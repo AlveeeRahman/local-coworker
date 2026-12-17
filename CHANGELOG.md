@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.0.0 - 2026-12-17
+
+First release.
+
 - Skill packs `documents` (docx, pptx, xlsx; PDF stays with Hermes's own skill) and `security-review`; Hermes's `agent-importers` with the add-ons; opt-in plugins `bubblewrap` (refused where a trial sandbox does not start) and `hermes-security`.
 - Downloads are tried again when a server is busy or rate-limiting (429, 5xx) or the connection drops.
 
@@ -12,11 +16,6 @@
 - Skill packs: Hermes's own optional skills `llm-wiki`, `research-paper-writing`, `grill-me` and `ast-grep` (copied from the pinned checkout), and `avoid-ai-writing`.
 - Extra plugins, off unless chosen: `planning-with-files` and `hermes-lcm`. `kit add plugins`, `kit remove plugins`.
 - One role for each skill: a "Which skill for which job" section in `SOUL.md`, generated from what is installed, and a `kit doctor` check that no two skills share a name.
-
-## 0.1.0 - 2026-12-17
-
-First release.
-
 - One-line install: `get.sh` downloads a release, checks it against a SHA-256 carried in the script, verifies build provenance when the GitHub CLI is present, and starts the installer. Releases are built by a workflow with Sigstore provenance.
 - `kit update` and `kit refresh`: replace the kit with the newest release and bring the install in line with its pins.
 - `kit uninstall`: removes the program and keeps your notes, keys and settings; `--purge` removes the folder. It never follows a link.
