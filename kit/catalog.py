@@ -5,6 +5,10 @@ from __future__ import annotations
 from .util import KIT_ROOT, load_json
 
 
+def skill_map() -> dict:
+    return load_json(KIT_ROOT / "catalog" / "skill-map.json")
+
+
 def models() -> list[dict]:
     return load_json(KIT_ROOT / "catalog" / "models.json")["models"]
 

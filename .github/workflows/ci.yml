@@ -102,7 +102,7 @@ jobs:
       - name: Add the skill packs (each fetched at its pinned commit)
         run: |
           ./kit.sh add skills --root "$RUNNER_TEMP/coworker" --ui none
-          for skill in doublecheck research-hound skill-vision agent-oracle market-research meeting-synthesizer prd-generator stakeholder-updates user-story-writer; do
+          for skill in doublecheck research-hound skill-vision agent-oracle market-research meeting-synthesizer prd-generator stakeholder-updates user-story-writer llm-wiki research-paper-writing grill-me ast-grep avoid-ai-writing; do
             test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/SKILL.md"
             test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/UPSTREAM.md"
             test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/LICENSE"
@@ -112,16 +112,67 @@ jobs:
       - name: Hermes lists the pack skills and the kit's own
         run: |
           "$RUNNER_TEMP/coworker/bin/coworker" skills list > skills.txt 2>&1 || { cat skills.txt; exit 1; }
-          for skill in doublecheck research-hound skill-vision agent-oracle prd-generator agent-reach engineering-loop; do
+          for skill in doublecheck research-hound skill-vision agent-oracle prd-generator agent-reach engineering-loop grill-me avoid-ai-writing; do
             grep -q "$skill" skills.txt || { echo "Hermes does not list $skill"; cat skills.txt; exit 1; }
           done
       - name: Adding the packs again changes nothing; removing them takes only theirs
         run: |
           ./kit.sh add skills --root "$RUNNER_TEMP/coworker" --ui none | tee again.txt
-          test "$(grep -c '^  have ' again.txt)" = 9
+          test "$(grep -c '^  have ' again.txt)" = 14
+          # The map of which skill does which job lists what is installed, once.
+          test "$(grep -c 'kit:skill-map start' "$RUNNER_TEMP/coworker/SOUL.md")" = 1
+          grep -q '`doublecheck`' "$RUNNER_TEMP/coworker/SOUL.md"
           ./kit.sh remove skills --root "$RUNNER_TEMP/coworker" --ui none
           test ! -e "$RUNNER_TEMP/coworker/skills/upstream/doublecheck"
           test -s "$RUNNER_TEMP/coworker/skills/research/agent-reach/SKILL.md"
+          ! grep -q '`doublecheck`' "$RUNNER_TEMP/coworker/SOUL.md"
+      - name: Add the extra plugins (each fetched at its pinned commit) and ask Hermes about them
+        run: |
+          ./kit.sh add plugins planning-with-files hermes-lcm --root "$RUNNER_TEMP/coworker" --ui none
+          for plugin in planning-with-files hermes-lcm; do
+            test -s "$RUNNER_TEMP/coworker/plugins/$plugin/plugin.yaml"
+            test -s "$RUNNER_TEMP/coworker/plugins/$plugin/UPSTREAM.md"
+            test -s "$RUNNER_TEMP/coworker/skills/upstream/$plugin/SKILL.md"
+          done
+          grep -q "engine: lcm" "$RUNNER_TEMP/coworker/config.yaml"
+          "$RUNNER_TEMP/coworker/bin/coworker" plugins list 2>&1 | tee plugins.txt
+          "$RUNNER_TEMP/coworker/bin/coworker" plugins doctor 2>&1 | tee plugins-doctor.txt || true
+          grep -q "planning-with-files" plugins.txt
+          grep -q "hermes-lcm" plugins.txt
+      - name: Both plugins load in Hermes's own plugin loader
+        run: |
+          python="$(ls -d "$RUNNER_TEMP"/coworker/installs/*/environments/*/venv/bin/python3 | tail -1)"
+          cd "$RUNNER_TEMP/coworker/hermes-agent"
+          HERMES_HOME="$RUNNER_TEMP/coworker" "$python" - <<'PY'
+          import importlib.util, os, sys, traceback
+          from pathlib import Path
+          sys.path.insert(0, os.getcwd())
+          home = Path(os.environ["HERMES_HOME"])
+          failed = []
+          for name in ("planning-with-files", "hermes-lcm"):
+              folder = home / "plugins" / name
+              module = "kitcheck_" + name.replace("-", "_")
+              try:
+                  spec = importlib.util.spec_from_file_location(module, folder / "__init__.py",
+                                                                submodule_search_locations=[str(folder)])
+                  loaded = importlib.util.module_from_spec(spec)
+                  sys.modules[module] = loaded
+                  spec.loader.exec_module(loaded)
+                  print(f"{name}: imported; register() present: {callable(getattr(loaded, 'register', None))}")
+                  if not callable(getattr(loaded, "register", None)):
+                      failed.append(name)
+              except Exception:
+                  traceback.print_exc()
+                  failed.append(name)
+          sys.exit(1 if failed else 0)
+          PY
+      - name: Removing one plugin undoes its settings and leaves the other
+        run: |
+          ./kit.sh remove plugins hermes-lcm --root "$RUNNER_TEMP/coworker" --ui none
+          test ! -e "$RUNNER_TEMP/coworker/plugins/hermes-lcm"
+          ! grep -q "engine: lcm" "$RUNNER_TEMP/coworker/config.yaml"
+          test -s "$RUNNER_TEMP/coworker/plugins/planning-with-files/plugin.yaml"
+          ./kit.sh doctor --root "$RUNNER_TEMP/coworker" --ui none
       - name: Add the workflow add-ons (Ponytail, Superpowers, Humanizer, Caveman, two Hermes plugins)
         run: |
           ./kit.sh add addons --root "$RUNNER_TEMP/coworker" --ui none

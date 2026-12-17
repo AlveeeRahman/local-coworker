@@ -310,7 +310,8 @@ def ask(ui, hw: dict, options: dict, token: str | None = None) -> dict:
     parts = ui.checklist("components", "Which tools should the agent have?", [
         ("memory", "Project memory: an Obsidian-style vault the agent searches and writes", True),
         ("addons", "Workflow add-ons: Ponytail, Superpowers, Humanizer, Caveman", True),
-        ("skills", "Skill packs: research, fact checking, agent and skill design, product writing", True),
+        ("skills", "Skill packs: research, fact checking, writing, agent and skill design, product documents", True),
+        ("plugins", "Extra plugins, each off until you pick it: " + ", ".join(pins()["plugin-packs"]), False),
         ("browser", "Browse the web (Playwright, in a hidden browser)", True),
         ("desktop", "Control this desktop (DeskDive: the agent moves the mouse and types)"
                     + (f"  [unavailable: {desktop_block}]" if desktop_block else ""), False),
@@ -323,8 +324,17 @@ def ask(ui, hw: dict, options: dict, token: str | None = None) -> dict:
     if "desktop" in parts and desktop_block:
         ui.info("Desktop control", f"Desktop control was left out: {desktop_block}. Add it later with `kit add desktop`.")
         parts.remove("desktop")
-    for name in ("memory", "addons", "skills", "browser", "desktop", "voice", "listen", "traces", "service"):
+    for name in ("memory", "addons", "skills", "plugins", "browser", "desktop", "voice", "listen", "traces",
+                 "service"):
         options[name] = name in parts
+    if options["plugins"]:
+        options["plugin_packs"] = ui.checklist("plugin_packs", "Which extra plugins?", [
+            (name, f"{name}: {pack['about']}", bool(pack.get("default")))
+            for name, pack in pins()["plugin-packs"].items()],
+            detail="These change how the agent works on every turn, so none is on unless you pick it. Each is "
+                   "fetched from its own repository at a pinned commit. Add or remove them later with "
+                   "`kit add plugins` and `kit remove plugins`.")
+        options["plugins"] = bool(options["plugin_packs"])
     if options["skills"]:
         packs = pins()["skill-packs"]
         options["skill_packs"] = ui.checklist("skill_packs", "Which skill packs?", [
@@ -368,8 +378,10 @@ def plan_text(hw: dict, options: dict) -> str:
                                             else "Hermes's own llama.cpp"))
     if options.get("keys"):
         lines.append("Cloud keys       " + ", ".join(sorted(options["keys"])))
-    tools = [name for name in ("memory", "addons", "skills", "browser", "desktop", "voice", "listen", "traces",
-                               "service") if options.get(name)]
+    tools = [name for name in ("memory", "addons", "skills", "plugins", "browser", "desktop", "voice", "listen",
+                               "traces", "service") if options.get(name)]
+    if options.get("plugins"):
+        lines.append("Extra plugins    " + ", ".join(options.get("plugin_packs") or []))
     if options.get("skills"):
         lines.append("Skill packs      " + ", ".join(options.get("skill_packs") or pins()["skill-packs"]))
     if options.get("voice"):

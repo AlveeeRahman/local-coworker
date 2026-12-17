@@ -6,7 +6,7 @@
   "model_links": [],
   "vision": true,
   "components": ["memory", "addons", "skills", "browser", "desktop", "voice", "listen"],
-  "skill_packs": ["doublecheck", "research-hound", "skill-vision", "agent-oracle", "pm-ba"],
+  "skill_packs": ["doublecheck", "research-hound", "skill-vision", "agent-oracle", "pm-ba", "hermes-optional", "avoid-ai-writing"],
   "tts": "qwen3-tts",
   "asr": "nemotron",
   "default_model": "Qwen4-35B-A3B-UD-IQ4_XS"

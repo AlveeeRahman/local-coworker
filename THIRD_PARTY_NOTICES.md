@@ -17,6 +17,10 @@ Local Coworker is MIT licensed. It does not contain the projects below; it fetch
 | [skill-vision](https://github.com/AlveeeRahman/skill-vision) | Skill pack | MIT |
 | [agent-oracle](https://github.com/AlveeeRahman/agent-oracle) | Skill pack | MIT |
 | [pm-ba-claude-skills](https://github.com/luckybajaj22031996/pm-ba-claude-skills) | Skill pack | MIT |
+| [avoid-ai-writing](https://github.com/conorbronsdon/avoid-ai-writing) | Skill pack | MIT |
+| Hermes Agent's optional skills `llm-wiki`, `research-paper-writing`, `grill-me` (after Matt Pocock's grilling skill), `ast-grep` | Skill pack | MIT |
+| [planning-with-files](https://github.com/OthmanAdi/planning-with-files) | Optional plugin | MIT |
+| [hermes-lcm](https://github.com/stephenschoettler/hermes-lcm) | Optional plugin | MIT |
 | [llmfit](https://github.com/AlexsJones/llmfit) | Model suggestions | MIT |
 | [qwen-tts](https://pypi.org/project/qwen-tts/) and Qwen3-TTS weights (Alibaba) | Spoken replies | see the model card |
 | nemotron-speech-streaming-en-0.6b (NVIDIA), ONNX packaging by Microsoft | Voice typing | NVIDIA Open Model License (weights), MIT (packaging) |

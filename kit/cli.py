@@ -16,7 +16,8 @@ from .context import Context
 from .util import KIT_ROOT, KitError, Runner, human, say, step, warn
 
 ROOT_NOTE = Path.home() / ".config" / "local-coworker" / "root"
-INSTALL_ORDER = ["hermes", "engine", "keys", "overlay", "addons", "skills", "models", "browser", "desktop", "voice",
+INSTALL_ORDER = ["hermes", "engine", "keys", "overlay", "addons", "skills", "plugins", "models", "browser", "desktop",
+                 "voice",
                  "listen", "traces", "roles", "service"]
 
 
@@ -215,8 +216,15 @@ def cmd_add(args) -> int:
             ctx.options["service"] = True
         if what == "skills" and extra:
             ctx.options["skill_packs"] = list(extra)
+        if what == "plugins":
+            if not extra:
+                packs = ctx.pins["plugin-packs"]
+                extra = ctx.ui.checklist("plugin_packs", "Which extra plugins?", [
+                    (name, f"{name}: {pack['about']}", bool(pack.get("default"))) for name, pack in packs.items()])
+                ctx.ui.close()
+            ctx.options["plugin_packs"] = list(extra)
         stages.STAGES[what](ctx)
-        if what in ("browser", "desktop"):
+        if what in ("browser", "desktop", "plugins"):
             say("  restart the agent's background process to load it: coworker gateway restart --detach")
     else:
         raise KitError(f"cannot add '{what}'. Choose from: model, key, " + ", ".join(sorted(stages.STAGES)))
@@ -267,10 +275,22 @@ def cmd_remove(args) -> int:
         ctx.merge_config({"remove": ["tts.providers.qwen3-tts"], "set": {"tts": {"provider": "edge"}}})
     elif what == "skills":
         stages.remove_skills(ctx)
+    elif what == "plugins":
+        gone = stages.remove_plugins(ctx, list(extra) or None)
+        left = [name for name in (state.get("components", {}).get("plugins") or {}).get("installed") or []
+                if name not in gone]
+        if left:
+            state["components"]["plugins"] = {"installed": left}
+            ctx.save_state(state)
+            say(f"  removed: {', '.join(gone) or 'nothing'}. Restart: coworker gateway restart --detach")
+            return 0
+        say(f"  removed: {', '.join(gone) or 'nothing'}. Restart: coworker gateway restart --detach")
     else:
-        raise KitError("can remove: model ID, browser, desktop, voice, skills")
+        raise KitError("can remove: model ID, browser, desktop, voice, skills, plugins [name ...]")
     state.get("components", {}).pop(what, None)
     ctx.save_state(state)
+    if what == "plugins":
+        return 0
     if what == "skills":
         say("  the skill packs were removed. A skill of the same name that you installed yourself was not touched.")
     else:
@@ -409,6 +429,9 @@ def cmd_adopt(args) -> int:
                             for spec in pack["skills"]))
     if stamped:
         components["skills"] = {"installed": stamped}
+    extra = sorted(name for name in ctx.pins["plugin-packs"] if (ctx.root / "plugins" / name / "UPSTREAM.md").is_file())
+    if extra:
+        components["plugins"] = {"installed": extra}
     if (ctx.root / "plugins" / "project-brain").exists():
         components["overlay"] = {"installed": True}
     models = state.setdefault("models", {})
@@ -509,8 +532,10 @@ def cmd_refresh(args) -> int:
     stages.stage_overlay(ctx)
     if state.get("models"):
         stages.stage_profiles(ctx)
-    for name in ("addons", "skills", "traces"):
+    for name in ("addons", "skills", "plugins", "traces"):
         if name in components:
+            if name == "plugins":
+                ctx.options["plugin_packs"] = list((components["plugins"] or {}).get("installed") or [])
             if name == "skills":
                 # Only the packs this install took, not every pack the new kit knows.
                 have = set((components["skills"] or {}).get("installed") or [])

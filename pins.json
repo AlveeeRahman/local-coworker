@@ -328,6 +328,104 @@
           "archive": "skills/user-story-writer.skill"
         }
       ]
+    },
+    "hermes-optional": {
+      "about": "four of Hermes's own optional skills: a markdown wiki, ML paper writing, a plan interview, structural code search",
+      "source": "hermes-optional",
+      "license": "MIT",
+      "skills": [
+        {
+          "name": "llm-wiki",
+          "from": "research/llm-wiki"
+        },
+        {
+          "name": "research-paper-writing",
+          "from": "research/research-paper-writing"
+        },
+        {
+          "name": "grill-me",
+          "from": "software-development/grill-me"
+        },
+        {
+          "name": "ast-grep",
+          "from": "software-development/ast-grep"
+        }
+      ]
+    },
+    "avoid-ai-writing": {
+      "about": "find AI writing patterns in a text with a rule-based detector, and rewrite them",
+      "repo": "https://github.com/conorbronsdon/avoid-ai-writing.git",
+      "commit": "9a6e09e79a8d330785ac5a58703cf1f408948c09",
+      "version": "v3.42.0",
+      "license": "MIT",
+      "sparse": [
+        "plugins/avoid-ai-writing/skills/avoid-ai-writing"
+      ],
+      "skills": [
+        {
+          "name": "avoid-ai-writing",
+          "from": "plugins/avoid-ai-writing/skills/avoid-ai-writing"
+        }
+      ]
+    }
+  },
+  "plugin-packs": {
+    "planning-with-files": {
+      "about": "keep a plan, findings and progress in files in the project, so long work survives a lost context (/pwf)",
+      "repo": "https://github.com/OthmanAdi/planning-with-files.git",
+      "commit": "5ccd672eb06a2cfd339b477bbf65803029127c42",
+      "version": "v3.33.0",
+      "license": "MIT",
+      "default": false,
+      "sparse": [
+        ".hermes"
+      ],
+      "plugin": {
+        "name": "planning-with-files",
+        "from": ".hermes/plugins/planning-with-files"
+      },
+      "skills": [
+        {
+          "name": "planning-with-files",
+          "from": ".hermes/skills/planning-with-files"
+        }
+      ]
+    },
+    "hermes-lcm": {
+      "about": "replace Hermes's context compression with a store the agent can search and expand (experimental here)",
+      "repo": "https://github.com/stephenschoettler/hermes-lcm.git",
+      "commit": "8d1b1e6d3d63f5fc7b209e8d7ec1dc9b814f2e54",
+      "version": "v1.0.0-rc.1",
+      "license": "MIT",
+      "default": false,
+      "plugin": {
+        "name": "hermes-lcm",
+        "from": ".",
+        "leave_out": [
+          ".github",
+          "tests",
+          "docs"
+        ]
+      },
+      "skills": [
+        {
+          "name": "hermes-lcm",
+          "from": "skills/hermes-lcm"
+        }
+      ],
+      "config": {
+        "set": {
+          "context": {
+            "engine": "lcm"
+          }
+        }
+      },
+      "unconfig": {
+        "remove": [
+          "context.engine"
+        ]
+      },
+      "note": "hermes-lcm now does the context compression (context.engine: lcm). It is a release candidate, and its authors list Hermes below 1.0 as supported while this kit pins a 1.0 release: watch a long chat before relying on it. `kit remove plugins hermes-lcm` puts Hermes's own compression back."
     }
   }
 }

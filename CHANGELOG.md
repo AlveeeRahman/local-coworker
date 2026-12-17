@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Skill packs: Hermes's own optional skills `llm-wiki`, `research-paper-writing`, `grill-me` and `ast-grep` (copied from the pinned checkout), and `avoid-ai-writing`.
+- Extra plugins, off unless chosen: `planning-with-files` and `hermes-lcm`. `kit add plugins`, `kit remove plugins`.
+- One role for each skill: a "Which skill for which job" section in `SOUL.md`, generated from what is installed, and a `kit doctor` check that no two skills share a name.
+
 ## 0.1.0 - 2026-12-17
 
 First release.

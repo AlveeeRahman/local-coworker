@@ -513,6 +513,7 @@ def stage_overlay(ctx: Context) -> None:
         if str(local_bin) not in os.environ.get("PATH", "").split(":"):
             warn(f"{local_bin} is not on your PATH. Add it, or call {ctx.root / 'bin' / 'coworker'} directly.")
     ctx.mark("overlay")
+    write_skill_map(ctx)
 
 
 def stage_roles(ctx: Context) -> None:
@@ -652,6 +653,7 @@ def stage_addons(ctx: Context) -> None:
                                                        "superpowers": {"allow_tool_override": False}}}},
                       "append": {"plugins.enabled": enabled}})
     ctx.mark("addons")
+    write_skill_map(ctx)
 
 
 # --------------------------------------------------------------------------- skill packs
@@ -680,17 +682,18 @@ def _plain_files(folder: Path):
         yield relative
 
 
-def _copy_plain(source: Path, target: Path, budget: dict) -> None:
+def _copy_plain(source: Path, target: Path, budget: dict, limits: dict | None = None) -> None:
     """Copy ``source`` (a file or a folder) to ``target``. Links are never followed or kept."""
+    limits = limits or SKILL_LIMITS
     if source.is_symlink():
         return
     files = [(source, target)] if source.is_file() else [(source / rel, target / rel) for rel in _plain_files(source)]
     for origin, copy in files:
         budget["files"] += 1
         budget["bytes"] += origin.stat().st_size
-        if budget["files"] > SKILL_LIMITS["files"] or budget["bytes"] > SKILL_LIMITS["bytes"]:
-            raise KitError(f"the skill is larger than a skill should be (over {SKILL_LIMITS['files']} files or "
-                           f"{human(SKILL_LIMITS['bytes'])}); refusing it")
+        if budget["files"] > limits["files"] or budget["bytes"] > limits["bytes"]:
+            raise KitError(f"this is larger than it should be (over {limits['files']} files or "
+                           f"{human(limits['bytes'])}); refusing it")
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(origin, copy)
 
@@ -756,7 +759,8 @@ def build_skill(source: Path, pack: dict, spec: dict, staged: Path, stamp: str) 
         end = re.match(r"---\s*\n.*?\n---\s*\n", text, flags=re.S).end()
         page.write_text(text[:end].rstrip("\n") + "\n\n" + CLAUDE_AI_NOTE.strip() + "\n\n" + text[end:].lstrip("\n"),
                         encoding="utf-8")
-    licence = next((source / name for name in ("LICENSE", "LICENSE.md", "LICENSE.txt") if (source / name).is_file()), None)
+    licence = next((folder / name for folder in (source, source.parent)
+                    for name in ("LICENSE", "LICENSE.md", "LICENSE.txt") if (folder / name).is_file()), None)
     if licence and not (staged / "LICENSE").exists():
         shutil.copyfile(licence, staged / "LICENSE")
     (staged / "UPSTREAM.md").write_text(stamp, encoding="utf-8")
@@ -808,14 +812,27 @@ def stage_skills(ctx: Context) -> None:
                 todo.append(spec)
         if not todo:
             continue
+        local = pack.get("source") == "hermes-optional"
         if ctx.runner.dry_run:
-            _fetch_commit(ctx, pack["repo"], pack["commit"], Path(f"<tmp>/{pack_name}"), pack.get("sparse"))
+            if local:
+                say(f"  would copy {', '.join(spec['name'] for spec in todo)} from Hermes's own optional skills")
+            else:
+                _fetch_commit(ctx, pack["repo"], pack["commit"], Path(f"<tmp>/{pack_name}"), pack.get("sparse"))
             continue
         (ctx.root / "cache").mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=ctx.root / "cache") as tmp:
-            source = Path(tmp) / "source"
-            _fetch_commit(ctx, pack["repo"], pack["commit"], source, pack.get("sparse"))
-            stamp = f"{pack['repo']} · {pack['commit']} · {pack.get('license', 'see LICENSE')}\n"
+            if local:
+                # Already on disk, at the commit Hermes is pinned to: nothing is fetched.
+                source = ctx.checkout / "optional-skills"
+                if not source.is_dir():
+                    warn("this Hermes has no optional-skills folder; the hermes-optional pack was left out")
+                    continue
+                pin = ctx.pins["hermes-agent"]
+                stamp = f"Hermes Agent optional-skills · {pin['commit']} · {pack.get('license', 'see LICENSE')}\n"
+            else:
+                source = Path(tmp) / "source"
+                _fetch_commit(ctx, pack["repo"], pack["commit"], source, pack.get("sparse"))
+                stamp = f"{pack['repo']} · {pack['commit']} · {pack.get('license', 'see LICENSE')}\n"
             for spec in todo:
                 # Built beside the install and moved in with one rename, as the add-ons are.
                 staged = Path(tmp) / "staged" / spec["name"]
@@ -823,8 +840,10 @@ def stage_skills(ctx: Context) -> None:
                 (home / spec["name"]).parent.mkdir(parents=True, exist_ok=True)
                 os.replace(staged, home / spec["name"])
                 installed.append(spec["name"])
-                say(f"  installed {spec['name']} (from {pack_name} at {pack['commit'][:10]})")
+                say(f"  installed {spec['name']} (from {pack_name}"
+                    + ("" if local else f" at {pack['commit'][:10]}") + ")")
     ctx.mark("skills", installed=sorted(set(installed)))
+    write_skill_map(ctx)
 
 
 def remove_skills(ctx: Context) -> None:
@@ -838,6 +857,151 @@ def remove_skills(ctx: Context) -> None:
             say(f"  removing {folder}")
             if not ctx.runner.dry_run:
                 shutil.rmtree(folder)
+    write_skill_map(ctx)
+
+
+# --------------------------------------------------------------------------- plugin packs
+PLUGIN_LIMITS = {"files": 3000, "bytes": 64 << 20}
+
+
+def plugin_name(text: str) -> str:
+    """The ``name:`` at the top level of a plugin.yaml, or ''."""
+    found = re.search(r"^name:\s*[\"']?([^\"'\n#]+?)[\"']?\s*$", text, flags=re.M)
+    return found.group(1).strip() if found else ""
+
+
+def build_plugin(source: Path, pack: dict, staged: Path, stamp: str) -> None:
+    """Assemble a pack's plugin in ``staged`` from the checkout at ``source``. Touches nothing else."""
+    spec = pack["plugin"]
+    base = source if spec.get("from", ".") == "." else source / spec["from"]
+    if not base.is_dir():
+        raise KitError(f"{spec['name']}: the folder {spec.get('from')} is not in the pinned commit")
+    budget = {"files": 0, "bytes": 0}
+    skip = set(spec.get("leave_out") or []) | {".git"}
+    for entry in sorted(item.name for item in base.iterdir() if item.name not in skip):
+        _copy_plain(base / entry, staged / entry, budget, PLUGIN_LIMITS)
+    manifest = staged / "plugin.yaml"
+    if not manifest.is_file() or not (staged / "__init__.py").is_file():
+        raise KitError(f"{spec['name']}: no plugin.yaml and __init__.py were found, so this is not a Hermes plugin")
+    named = plugin_name(manifest.read_text(encoding="utf-8", errors="replace"))
+    if named != spec["name"]:
+        raise KitError(f"{spec['name']}: its plugin.yaml names itself {safe_text(named)!r}; refusing it")
+    licence = next((source / name for name in ("LICENSE", "LICENSE.md", "LICENSE.txt") if (source / name).is_file()), None)
+    if licence and not (staged / "LICENSE").exists():
+        shutil.copyfile(licence, staged / "LICENSE")
+    (staged / "UPSTREAM.md").write_text(stamp, encoding="utf-8")
+
+
+def stage_plugins(ctx: Context) -> None:
+    packs = ctx.pins["plugin-packs"]
+    wanted = ctx.options.get("plugin_packs")
+    if wanted is None:
+        wanted = [name for name, pack in packs.items() if pack.get("default")]
+    unknown = [name for name in wanted if name not in packs]
+    if unknown:
+        raise KitError(f"unknown plugin: {', '.join(safe_text(name) for name in unknown)}. "
+                       f"There are: {', '.join(packs)}")
+    step("Extra plugins (" + (", ".join(wanted) or "none chosen") + ")")
+    installed = list((ctx.state().get("components", {}).get("plugins") or {}).get("installed") or [])
+    for name in wanted:
+        pack, target = packs[name], ctx.root / "plugins" / name
+        skill_home = ctx.root / "skills" / "upstream"
+        if target.joinpath("plugin.yaml").exists():
+            say(f"  have {name}")
+        elif ctx.runner.dry_run:
+            _fetch_commit(ctx, pack["repo"], pack["commit"], Path(f"<tmp>/{name}"), pack.get("sparse"))
+        else:
+            (ctx.root / "cache").mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=ctx.root / "cache") as tmp:
+                source = Path(tmp) / "source"
+                _fetch_commit(ctx, pack["repo"], pack["commit"], source, pack.get("sparse"))
+                stamp = f"{pack['repo']} · {pack['commit']} · {pack.get('license', 'see LICENSE')}\n"
+                staged = Path(tmp) / "staged" / name
+                build_plugin(source, pack, staged, stamp)
+                built = []
+                for spec in pack.get("skills") or []:
+                    where = skill_home / spec["name"]
+                    other = _skill_elsewhere(ctx, spec["name"], where)
+                    if where.joinpath("SKILL.md").exists() or other:
+                        continue
+                    build_skill(source, pack, spec, Path(tmp) / "skills" / spec["name"], stamp)
+                    built.append(spec["name"])
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(staged, target)
+                for skill in built:
+                    (skill_home / skill).parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(Path(tmp) / "skills" / skill, skill_home / skill)
+            say(f"  installed {name} {pack.get('version', '')} (at {pack['commit'][:10]})")
+        patch = dict(pack.get("config") or {})
+        patch["append"] = {**(patch.get("append") or {}), "plugins.enabled": [name]}
+        ctx.merge_config(patch)
+        if pack.get("note"):
+            warn(pack["note"])
+        installed.append(name)
+    ctx.mark("plugins", installed=sorted(set(installed)))
+    write_skill_map(ctx)
+
+
+def remove_plugins(ctx: Context, names: list[str] | None = None) -> list[str]:
+    """Take out plugins the packs put in: disabled, their settings undone, their files deleted.
+    Only folders that carry the kit's UPSTREAM.md stamp are deleted."""
+    packs = ctx.pins["plugin-packs"]
+    removed = []
+    for name in names or list(packs):
+        if name not in packs:
+            raise KitError(f"unknown plugin: {safe_text(name)}. There are: {', '.join(packs)}")
+        pack, folder = packs[name], ctx.root / "plugins" / name
+        if not folder.joinpath("UPSTREAM.md").is_file() or folder.is_symlink():
+            continue
+        patch = dict(pack.get("unconfig") or {})
+        patch["drop"] = {"plugins.enabled": [name]}
+        ctx.merge_config(patch)
+        say(f"  removing {folder}")
+        if not ctx.runner.dry_run:
+            shutil.rmtree(folder)
+            for spec in pack.get("skills") or []:
+                skill = ctx.root / "skills" / "upstream" / spec["name"]
+                if skill.joinpath("UPSTREAM.md").is_file() and not skill.is_symlink():
+                    shutil.rmtree(skill)
+        removed.append(name)
+    write_skill_map(ctx)
+    return removed
+
+
+# --------------------------------------------------------------------------- one role for each skill
+MAP_START = "<!-- kit:skill-map start. Written by `kit` from what is installed; your edits here are replaced. -->"
+MAP_END = "<!-- kit:skill-map end -->"
+
+
+def skill_map_text(root: Path) -> str:
+    """The "which skill for which job" section, listing only what is installed under ``root``."""
+    data = catalog.skill_map()
+    lines = []
+    for group in data["groups"]:
+        found = [entry for entry in group["entries"] if any(root.glob(entry["present"]))]
+        if not found:
+            continue
+        lines.append(f"- **{group['job']}:** " + "; ".join(f"`{entry['name']}` {entry['role']}" for entry in found) + ".")
+    if not lines:
+        return ""
+    return "\n".join([MAP_START, "## Which skill for which job", "", data["intro"], "", *lines, MAP_END])
+
+
+def write_skill_map(ctx: Context) -> None:
+    """Put the current map into SOUL.md, replacing the one that is there. The rest of the file is kept."""
+    soul = ctx.root / "SOUL.md"
+    if ctx.runner.dry_run:
+        say("  would refresh the 'which skill for which job' section of SOUL.md")
+        return
+    if not soul.is_file():
+        return
+    text = soul.read_text(encoding="utf-8")
+    block = skill_map_text(ctx.root)
+    pattern = re.compile(re.escape(MAP_START) + r".*?" + re.escape(MAP_END) + r"\n?", flags=re.S)
+    rest = pattern.sub("", text).rstrip("\n")
+    fresh = rest + ("\n\n" + block if block else "") + "\n"
+    if fresh != text:
+        ctx.runner.write(soul, fresh, mode=0o600)
 
 
 # --------------------------------------------------------------------------- browser
@@ -1183,7 +1347,7 @@ def stage_service(ctx: Context) -> None:
 
 STAGES = {
     "hermes": stage_hermes, "engine": stage_engine, "models": stage_models, "keys": stage_keys,
-    "overlay": stage_overlay, "addons": stage_addons, "skills": stage_skills, "browser": stage_browser, "desktop": stage_desktop,
+    "overlay": stage_overlay, "addons": stage_addons, "skills": stage_skills, "plugins": stage_plugins, "browser": stage_browser, "desktop": stage_desktop,
     "voice": stage_voice, "listen": stage_listen, "traces": stage_traces, "roles": stage_roles,
     "service": stage_service,
 }

@@ -8,7 +8,7 @@ The patch is ``{"set": {...nested values...}, "default": {...nested values...},
 "append": {"dotted.key": [items]}, "remove": ["dotted.key", ...]}``. ``set``
 merges dictionaries and replaces everything else. ``default`` fills in only what
 is missing, so an answer the user already gave is kept. ``append`` adds missing
-items to a list. Prints the dotted keys
+items to a list and ``drop`` (same shape) takes items out of one. Prints the dotted keys
 it changed, one per line, and leaves the file alone when nothing changes.
 """
 
@@ -62,6 +62,14 @@ def apply(data, patch):
             if item not in current:
                 current.append(item)
                 changed.append(f"{dotted}+={item}")
+    for dotted, items in (patch.get("drop") or {}).items():
+        parent, leaf = walk(data, dotted)
+        current = parent.get(leaf) if parent is not None else None
+        if isinstance(current, list):
+            for item in items:
+                while item in current:
+                    current.remove(item)
+                    changed.append(f"{dotted}-={item}")
     for dotted in patch.get("remove") or []:
         parent, leaf = walk(data, dotted)
         if parent is not None and leaf in parent:

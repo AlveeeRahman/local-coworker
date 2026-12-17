@@ -87,7 +87,7 @@ def main() -> int:
     # 2. Turn on spoken replies and voice typing, pick Whisper, change mind once at the review.
     # --root is given, so the folder is not asked about.
     keys = [ENTER] * 7                                         # machine, brain, engine, models, more?, vision, keys?
-    keys += [DOWN] * 5 + [SPACE, DOWN, SPACE, ENTER]          # tools: voice and listen on
+    keys += [DOWN] * 6 + [SPACE, DOWN, SPACE, ENTER]          # tools: voice and listen on
     keys += [ENTER]                                            # skill packs: all of them
     keys += [ENTER]                                            # speech engine: default
     keys += [DOWN, ENTER]                                      # recogniser: second in the list

@@ -671,14 +671,95 @@ class SkillPacks(unittest.TestCase):
     def test_every_pack_is_pinned_to_a_full_commit_and_names_its_skills(self):
         names = []
         for pack_name, pack in util.pins()["skill-packs"].items():
-            self.assertRegex(pack["commit"], r"^[0-9a-f]{40}$", pack_name)
-            self.assertTrue(pack["repo"].startswith("https://github.com/"), pack_name)
+            if pack.get("source") == "hermes-optional":
+                self.assertNotIn("repo", pack)      # copied from the pinned Hermes checkout, never fetched
+            else:
+                self.assertRegex(pack["commit"], r"^[0-9a-f]{40}$", pack_name)
+                self.assertTrue(pack["repo"].startswith("https://github.com/"), pack_name)
             self.assertTrue(pack["about"] and pack["license"], pack_name)
             for spec in pack["skills"]:
                 self.assertRegex(spec["name"], r"^[a-z0-9][a-z0-9-]*$")
                 self.assertTrue(("archive" in spec) != ("from" in spec), spec["name"])
                 names.append(spec["name"])
         self.assertEqual(len(names), len(set(names)))
+
+    def test_plugin_packs_are_pinned_and_off_unless_chosen(self):
+        packs = util.pins()["plugin-packs"]
+        skills = {spec["name"] for pack in util.pins()["skill-packs"].values() for spec in pack["skills"]}
+        for name, pack in packs.items():
+            self.assertRegex(pack["commit"], r"^[0-9a-f]{40}$", name)
+            self.assertTrue(pack["repo"].startswith("https://github.com/"), name)
+            self.assertEqual(pack["plugin"]["name"], name)
+            self.assertIs(pack.get("default"), False, name)    # a plugin acts on every turn: never on by itself
+            self.assertTrue(pack["about"] and pack["license"], name)
+            for spec in pack.get("skills") or []:
+                self.assertNotIn(spec["name"], skills, "a plugin's skill must not share a name with a pack's skill")
+        root = self.work / "install"
+        ctx = Context(root=root, runner=Runner(dry_run=True), ui=ui.Answers({}), hw=machine(20, 60), options={})
+        stages.stage_plugins(ctx)
+        self.assertEqual(ctx.runner.planned and [line for line in ctx.runner.planned if "fetch" in line], [])
+        with self.assertRaises(KitError):
+            stages.stage_plugins(Context(root=root, runner=Runner(dry_run=True), ui=ui.Answers({}),
+                                         hw=machine(20, 60), options={"plugin_packs": ["no-such-plugin"]}))
+
+    def test_a_plugin_is_copied_and_checked(self):
+        plugin = self.source / "adapter"
+        (plugin / "tests").mkdir(parents=True)
+        (plugin / "plugin.yaml").write_text("name: demo-plugin\nversion: 1.0.0\n")
+        (plugin / "__init__.py").write_text("def register(ctx):\n    pass\n")
+        (plugin / "tests" / "t.py").write_text("x = 1\n")
+        os.symlink(self.work / "secret.txt", plugin / "leak.txt")
+        pack = {"plugin": {"name": "demo-plugin", "from": "adapter", "leave_out": ["tests"]}}
+        stages.build_plugin(self.source, pack, self.work / "out", "stamp\n")
+        self.assertEqual(sorted(p.name for p in (self.work / "out").iterdir()),
+                         ["LICENSE", "UPSTREAM.md", "__init__.py", "plugin.yaml"])
+        for label, change in (("another name", lambda: (plugin / "plugin.yaml").write_text("name: other\n")),
+                              ("no code", lambda: (plugin / "__init__.py").unlink())):
+            with self.subTest(label):
+                change()
+                with self.assertRaises(KitError):
+                    stages.build_plugin(self.source, pack, self.work / ("out-" + label.replace(" ", "-")), "x\n")
+
+    def test_the_skill_map_lists_only_what_is_installed_and_keeps_the_rest_of_the_file(self):
+        root = self.work / "install"
+        for folder in ("skills/creative/humanizer", "skills/upstream/avoid-ai-writing", "skills/research/agent-reach",
+                       "plugins/project-brain"):
+            (root / folder).mkdir(parents=True)
+            if folder.startswith("skills"):
+                (root / folder / "SKILL.md").write_text(SKILL_PAGE.format(name=folder.rsplit("/", 1)[-1]))
+        (root / "SOUL.md").write_text("# Soul\n\nMine.\n")
+        ctx = Context(root=root, runner=Runner(), ui=ui.Answers({}), hw=machine(20, 60), options={})
+        stages.write_skill_map(ctx)
+        text = (root / "SOUL.md").read_text()
+        self.assertTrue(text.startswith("# Soul\n\nMine.\n"))
+        for present in ("`humanizer`", "`avoid-ai-writing`", "`agent-reach`", "`project-brain`"):
+            self.assertIn(present, text)
+        for absent in ("`caveman`", "`hermes-lcm`", "`planning-with-files`", "`doublecheck`", "Changing code"):
+            self.assertNotIn(absent, text)
+        self.assertLess(text.index("`humanizer`"), text.index("`avoid-ai-writing`"))    # the default comes first
+        stages.write_skill_map(ctx)
+        self.assertEqual((root / "SOUL.md").read_text(), text)                         # running twice changes nothing
+        (root / "skills/upstream/caveman").mkdir(parents=True)
+        (root / "skills/upstream/caveman/SKILL.md").write_text(SKILL_PAGE.format(name="caveman"))
+        stages.write_skill_map(ctx)
+        again = (root / "SOUL.md").read_text()
+        self.assertIn("`caveman`", again)
+        self.assertEqual(again.count(stages.MAP_START), 1)
+        self.assertEqual(stat.S_IMODE((root / "SOUL.md").stat().st_mode), 0o600)
+
+    def test_every_map_entry_names_something_the_kit_can_install_or_hermes_ships(self):
+        known = {spec["name"] for pack in util.pins()["skill-packs"].values() for spec in pack["skills"]}
+        known |= set(util.pins()["plugin-packs"]) | set(util.pins()["hermes-plugins"])
+        known |= {"engineering-loop", "project-brain", "desktop-control", "agent-reach", "ponytail", "superpowers",
+                  "humanizer-upstream", "caveman", "humanizer"}
+        seen = []
+        for group in catalog.skill_map()["groups"]:
+            for entry in group["entries"]:
+                self.assertIn(entry["name"], known, entry["name"])
+                self.assertRegex(entry["present"], r"^(skills/\*/[a-z0-9-]+/SKILL\.md|plugins/[a-z0-9-]+)$")
+                self.assertIn(entry["name"], entry["present"])
+                seen.append((group["job"], entry["name"]))
+        self.assertEqual(len(seen), len(set(seen)))
 
     def test_a_skill_the_install_already_has_is_found(self):
         root = self.work / "install"

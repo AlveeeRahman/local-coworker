@@ -112,7 +112,8 @@ A browser or desktop request is an ordinary message: "open example.com and tell 
 | Spoken replies | Qwen3-TTS 1.7B on the CPU (default), or Piper, or KittenTTS | hash-locked packages; weights by commit and SHA-256 |
 | Voice typing | Nemotron streaming 0.6B on the CPU (default, English), or Whisper base to large-v3 turbo | hash-locked packages; model by commit and SHA-256 |
 | Add-ons | Ponytail, Superpowers, Humanizer, Caveman; Hermes's `advanced-delegation` and `obsidian` plugins | commit |
-| Skill packs | Nine skills from five repositories (listed below) | commit |
+| Skill packs | Fourteen skills in seven packs (listed below) | commit |
+| Extra plugins | planning-with-files, hermes-lcm; each off until you pick it | commit |
 | Model advice | [llmfit](https://github.com/AlexsJones/llmfit), only when you ask for suggestions | version (see SECURITY.md) |
 | Trace log | NVIDIA NeMo Relay, built into Hermes, writing to a local file | configuration only |
 
@@ -142,8 +143,27 @@ Fetched at install time from their own repositories, each at a pinned commit, an
 | `skill-vision` | `skill-vision` | Validating, testing and scoring agent skills | [AlveeeRahman/skill-vision](https://github.com/AlveeeRahman/skill-vision), MIT |
 | `agent-oracle` | `agent-oracle` | Designing and debugging multi-agent and long-running agent systems | [AlveeeRahman/agent-oracle](https://github.com/AlveeeRahman/agent-oracle), MIT |
 | `pm-ba` | `market-research`, `meeting-synthesizer`, `prd-generator`, `stakeholder-updates`, `user-story-writer` | Product and business-analysis writing | [luckybajaj22031996/pm-ba-claude-skills](https://github.com/luckybajaj22031996/pm-ba-claude-skills), MIT |
+| `hermes-optional` | `llm-wiki`, `research-paper-writing`, `grill-me`, `ast-grep` | A markdown knowledge base, ML paper writing, a plan interview, structural code search | Hermes Agent's own optional skills, copied from the pinned checkout (nothing is fetched), MIT |
+| `avoid-ai-writing` | `avoid-ai-writing` | Finding AI writing patterns with a rule-based detector, and rewriting them | [conorbronsdon/avoid-ai-writing](https://github.com/conorbronsdon/avoid-ai-writing), MIT |
 
-All nine load through Hermes's own skill reader and pass its skill scanner without a blocking finding (`skill-vision` is rated *caution* because its security scorer names dangerous functions in order to look for them). The five `pm-ba` skills were written for claude.ai and point at folders that only exist there, so the installer adds a short "Running on Hermes" note to each. `doublecheck`, `market-research` and `agent-reach` need Hermes's web search to be set up. A skill of the same name that your install already has is left alone.
+The first nine and the four from Hermes load through Hermes's own skill reader and pass its skill scanner without a blocking finding (`skill-vision` is rated *caution* because its security scorer names dangerous functions in order to look for them). `avoid-ai-writing` is installed and listed in CI but has not been through that scanner here. The five `pm-ba` skills were written for claude.ai and point at folders that only exist there, so the installer adds a short "Running on Hermes" note to each. `doublecheck`, `market-research` and `agent-reach` need Hermes's web search to be set up. A skill of the same name that your install already has is left alone.
+
+Left out on purpose: Hermes's optional `pr-lens` skill, because it runs an npm package at whatever version is newest when it is used, which nothing here could pin.
+
+### Extra plugins
+
+A plugin acts on every turn, so none is on unless you pick it at the "Extra plugins" question or with `kit add plugins <name>`. `kit remove plugins <name>` disables it, undoes its settings and deletes its files.
+
+| Plugin | What it does | From | Know before you turn it on |
+|---|---|---|---|
+| `planning-with-files` | Keeps a plan, findings and progress in files in the project and shows the active plan to the agent each turn; start one with `/pwf` | [OthmanAdi/planning-with-files](https://github.com/OthmanAdi/planning-with-files) v3.33.0, MIT | It adds its plan to every turn of a project that has one |
+| `hermes-lcm` | Replaces Hermes's context compression with a store the agent can search and expand, so detail from early in a long chat can be recovered | [stephenschoettler/hermes-lcm](https://github.com/stephenschoettler/hermes-lcm) v1.0.0-rc.1, MIT | It is a release candidate that replaces a core part of Hermes, and its authors list Hermes below 1.0 as supported while this kit pins 1.0.4. Treat it as experimental |
+
+CI installs both at their pinned commits and checks that Hermes lists them and that their code imports. Neither has been used in a conversation here.
+
+### One role for each skill
+
+Several of these skills cover neighbouring ground: three can tidy prose, three can plan, five can look things up. So that they do not compete, `catalog/skill-map.json` gives each one a job, and `kit` writes the entries that are actually installed into the agent's `SOUL.md` as a short "Which skill for which job" section, in the order they should be tried. It is rewritten whenever a pack or plugin is added or removed; the rest of `SOUL.md` is yours. `kit doctor` also warns when two installed skills share a name, since Hermes loads only one of a pair. Two things are single by construction: one memory provider (project memory) and one context engine (Hermes's own, or `hermes-lcm` if you choose it).
 
 ### The Hermes patch
 
@@ -190,7 +210,7 @@ Not tested:
 - **A complete local-model install on a clean machine.** The engine build, desktop-control build and model downloads have only been dry-run outside the machine they were developed on. Expect to fix something the first time.
 - Any GPU other than the RTX 4000 Ada, any AMD or Intel GPU, Wayland, macOS, Windows.
 - The spoken-replies stage as the kit runs it. The add-ons and skill-packs stages run only in CI, not on the test host.
-- Any of the nine pack skills in a real conversation. They load and scan clean; nobody has yet asked the agent to use one.
+- Any of the pack skills or extra plugins in a real conversation. They install and load; nobody has yet asked the agent to use one, so the roles in the skill map are a design, not a measured result.
 - Voice typing from a live microphone. Recorded audio was transcribed; `/voice on` in the chat was not exercised.
 - Models found through llmfit or Hugging Face: the kit checks that they fit and have a chat template, not that they call tools well.
 

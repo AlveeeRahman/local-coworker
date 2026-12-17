@@ -170,6 +170,29 @@ def run(ctx: Context, live: bool = False) -> list[tuple[str, str, str, str]]:
         add(PASS if not broken else FAIL, "skill packs installed",
             f"{len(wanted) - len(broken)} of {len(wanted)} skills" + (f"; missing or damaged: {', '.join(broken)}" if broken else ""),
             "" if not broken else "run: kit add skills")
+    # --- extra plugins
+    extra = (components.get("plugins") or {}).get("installed") or []
+    if extra:
+        enabled = ((config.get("plugins") or {}).get("enabled") or [])
+        missing = [name for name in extra if not (root / "plugins" / name / "plugin.yaml").is_file()]
+        off = [name for name in extra if name not in enabled and name not in missing]
+        add(PASS if not missing and not off else FAIL, "extra plugins installed and enabled",
+            ", ".join(extra) + (f"; missing: {', '.join(missing)}" if missing else "")
+            + (f"; not enabled: {', '.join(off)}" if off else ""),
+            "" if not missing and not off else "run: kit add plugins " + " ".join(missing + off))
+    # --- one skill per name
+    names: dict = {}
+    for page in sorted((root / "skills").glob("*/*/SKILL.md")) + sorted((root / "skills").glob("*/SKILL.md")):
+        try:
+            from .stages import skill_name
+            name = skill_name(page.read_text(encoding="utf-8", errors="replace")) or page.parent.name
+        except OSError:
+            continue
+        names.setdefault(name, []).append(str(page.parent.relative_to(root)))
+    twice = {name: places for name, places in names.items() if len(places) > 1}
+    add(PASS if not twice else WARN, "each skill name is used once",
+        "; ".join(f"{name}: {' and '.join(places)}" for name, places in sorted(twice.items())) or f"{len(names)} skills",
+        "" if not twice else "Hermes loads only one of a pair: remove or rename the other")
     # --- voice
     tts = config.get("tts") or {}
     if tts.get("provider") == "qwen3-tts":
