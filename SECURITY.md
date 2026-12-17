@@ -24,12 +24,20 @@ Say what you found, which commit you looked at (`git rev-parse HEAD`), and how t
 ## What it does not do
 
 - **It does not vet the software it installs.** Pinning proves you get the same bytes the project was tested with, not that those bytes are safe. Hermes Agent, Tandem.cpp and DeskDive are run as their authors wrote them, plus the patches in `patches/`, which you can read.
-- **It does not sandbox the agent.** The installed agent runs commands, edits files and, with desktop control, moves your mouse and types, as your user. Hermes has its own approval prompts for dangerous commands; that is its protection, not this project's.
+- **It does not sandbox the agent, and nothing here is a security boundary around it.** The installed agent runs commands, edits files and, with desktop control, moves your mouse and types, with your user's full access to your files, processes and network. Hermes asks before commands it judges dangerous (its `approvals.mode` is `smart` by default: a model decides which commands need your say). That reduces accidents; it does not contain a model that has been misled by a web page or a file. If you need containment, run the agent in a virtual machine or use one of Hermes's container back ends, and do not give it keys or folders you would not hand to a stranger's script.
 - **Desktop control is powerful by design.** While it is on, a model that reads the screen is acting on your desktop. Moving the mouse or pressing a key pauses it, Stop or double Escape ends it, and destructive actions wait for a click on Confirm that the model cannot make. It is off unless you choose it.
 - **Models you add by link are not tested.** The installer checks that the file is the one Hugging Face lists and that it fits your machine. It does not know whether the model is any good or what it was trained to do. Two catalogue entries are labelled by their publisher as uncensored; they are never selected by default.
 - **Checksums from Hugging Face protect against corruption and tampering in transit, not against a publisher who changes what they publish.** For the catalogue and the speech models the checksums are fixed in this repository, which does.
 - **llmfit is version-pinned, not hash-pinned,** when it has to be fetched, and an `llmfit` already on your `PATH` is used as it is. It is only consulted for suggestions and only when you ask.
 - **Voice typing sends your speech nowhere,** but what you say becomes a message to the agent like anything you type.
+
+## Releases
+
+- **A release is built by a workflow, not by hand.** The release workflow runs the tests, builds the archive from the tagged commit, records Sigstore build provenance for it, and only then publishes. `gh attestation verify local-coworker-<version>.tar.gz -R AlveeeRahman/local-coworker` checks that provenance.
+- **The one-line installer checks what it downloads.** Each release's `get.sh` carries the SHA-256 of that release's archive and refuses an archive that differs, that holds anything outside its one folder, or that does not start. It asks `gh` to verify the provenance when `gh` is there. `kit update` applies the same checks against the release's `SHA256SUMS`.
+- **What that does not cover.** `get.sh` is trusted because it came from this repository's releases over HTTPS. Someone who could replace a release's files could replace both the script and the archive; the provenance check is what would catch that, and it runs only if you have `gh` or check by hand. [docs/lifecycle.md](docs/lifecycle.md) shows how.
+- **The `kit` and `install.sh` launchers start Python in isolated mode,** so a folder named `kit`, a `PYTHONPATH`, or a package in your user site-packages cannot take the place of the kit's own code.
+- **`kit uninstall` deletes only inside a folder that is recognisably an install,** never follows a link, and keeps your notes, keys and settings unless you ask for `--purge`.
 
 ## Known limits
 
@@ -47,4 +55,4 @@ The unit tests fail if any file in the repository contains something shaped like
 
 ## Supported versions
 
-Only the latest commit on `main` gets fixes. There are no releases yet.
+Only the latest release gets fixes. `kit update` moves an install to it.

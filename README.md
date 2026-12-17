@@ -9,6 +9,14 @@ This is an independent project. It is not made or endorsed by Nous Research; it 
 ## Install
 
 ```bash
+curl -fsSL https://github.com/AlveeeRahman/local-coworker/releases/latest/download/get.sh | bash
+```
+
+That script downloads the latest release, checks it against the SHA-256 written inside the script itself, unpacks it under `~/.local/share/local-coworker` and starts the installer. It never runs `sudo`. To read it before running it, or to check a release's build provenance yourself, see [docs/lifecycle.md](docs/lifecycle.md).
+
+From source instead, for contributors:
+
+```bash
 git clone https://github.com/AlveeeRahman/local-coworker
 cd local-coworker
 ./install.sh
@@ -24,7 +32,9 @@ The installer scans the machine, asks its questions on a full-screen terminal in
 ./install.sh --ui plain           # numbered prompts; also: tui (default), dialog (whiptail), none
 ```
 
-Everything goes into one folder (default `~/coworker`) plus five links in `~/.local/bin`: `coworker`, `hermes-coworker`, `hermes-loop`, `hermes-brain` and `kit`. A link that already belongs to another install is left alone. Three other things are written outside that folder: a one-line note of where the install is (`~/.config/local-coworker/root`), the download caches of `uv` and `npm`, and, if `~/.local/bin` is not on your `PATH`, one line that Hermes's installer adds to your shell's startup file.
+With the one-line install the same options go after `bash -s --`, for example `curl -fsSL .../get.sh | bash -s -- --dry-run`.
+
+Everything goes into one folder (default `~/coworker`) plus five links in `~/.local/bin`: `coworker`, `hermes-coworker`, `hermes-loop`, `hermes-brain` and `kit`. A link that already belongs to another install is left alone. The one-line installer keeps the kit itself in `~/.local/share/local-coworker`. Three other things are written outside those folders: a one-line note of where the install is (`~/.config/local-coworker/root`), the download caches of `uv` and `npm`, and, if `~/.local/bin` is not on your `PATH`, one line that Hermes's installer adds to your shell's startup file.
 
 **Needs:** Python 3.9+, `git`, `curl`. An NVIDIA GPU with `cmake`, `gcc` and the CUDA toolkit (`nvcc`) to build the Tandem engine; Rust 1.89+ for desktop control. The installer names what is missing and how to get it.
 
@@ -69,7 +79,12 @@ kit models inspect <link>       # size, type and verdict for a link, before down
 kit list                        # what the kit installed
 kit repin                       # after a `hermes update`: back to the tested version, patch re-applied
 kit adopt --root <folder>       # take over an install that was set up by hand
+kit update                      # replace the kit with the newest release and bring the install in line
+kit report                      # a description of the install that is safe to paste into an issue
+kit uninstall                   # remove the program; your notes, keys and settings stay unless --purge
 ```
+
+Something not working: [docs/troubleshooting.md](docs/troubleshooting.md). Updating and removing: [docs/lifecycle.md](docs/lifecycle.md). What contacts the network and what is collected (by this kit: nothing): [docs/network-and-privacy.md](docs/network-and-privacy.md).
 
 In the chat:
 
@@ -161,6 +176,8 @@ On one host (Ryzen 9 9950X, 60 GiB RAM, RTX 4000 Ada 20 GiB, Ubuntu 24.04, X11):
 - A full `--dry-run` through every way of asking questions.
 - `kit models verify`: all seven catalogue models match Hugging Face by repository, file path and byte size.
 - `kit doctor` against the hand-built install this kit was extracted from.
+- The release path, on this machine against a local server: a release built from a commit, installed by `get.sh`, updated from an older kit with `kit update`, and refused after the archive was changed.
+- `kit uninstall` on throwaway folders only: the default, `--purge`, links that point elsewhere, and folders it must refuse. It has not been run on a real install.
 - These stages run for real: models (linking existing files that match their pinned checksums, downloading one that did not), keys, roles, overlay, voice typing, trace log. The launch profile the kit wrote equals the hand-built one. A sentence spoken by the kit's speech engine came back from voice typing word for word; a recording of a person came back as punctuated text that nobody has checked against a script.
 - Every patch applies to a clean checkout at its pinned commit.
 
@@ -178,6 +195,7 @@ Not tested:
 ## Layout
 
 ```
+get.sh              the one-line installer: downloads a release, checks it, starts install.sh
 install.sh          entry point
 kit.sh              the `kit` command
 kit/                the installer (Python, standard library only)
@@ -188,7 +206,8 @@ profiles/           measured launch settings, one file per hardware
 patches/            hermes-agent, tandem.cpp, deskdive
 overlay/            launchers, plugins, skills and checks copied into the install
 tests/              unit tests and the interface driver
-docs/               answers file example
+docs/               troubleshooting, installing and removing, network and privacy, answers file example
+scripts/            build-release.sh, which the release workflow and the tests both use
 ```
 
 Why Python's standard library and not TypeScript or Rust: an installer has to run before anything is installed. A Node interface would need Node first; a Rust one would need a compiler, or prebuilt binaries and a signing pipeline. Python 3 with `curses` is already on the machines this targets.

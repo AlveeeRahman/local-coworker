@@ -15,7 +15,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from . import catalog, cloud, fit, hf, profiles
+from . import catalog, cloud, fit, hf, profiles, selfupdate
 from .context import Context
 from .util import KitError, download, human, output, safe_text, say, sha256_file, step, warn, which
 
@@ -483,6 +483,9 @@ def stage_overlay(ctx: Context) -> None:
                      "goals": {"max_turns": 8}, "terminal": {"lifetime_seconds": 300},
                      "code_execution": {"timeout": 300, "max_tool_calls": 50},
                      "plugins": {"entries": {"project-brain": {"allow_tool_override": False}}}},
+             # Hermes asks "Help improve Hermes?" on a first run. A private local install answers
+             # no for the user, unless they have already answered. `coworker setup telemetry` changes it.
+             "default": {"telemetry": {"shared_metrics": {"enabled": False, "send": False}}},
              "append": {"plugins.enabled": ["project-brain"]}}
     if ctx.options.get("memory", True):
         patch["set"]["memory"] = {"provider": "project-brain"}
@@ -492,7 +495,7 @@ def stage_overlay(ctx: Context) -> None:
         for name, script in (("hermes-coworker", "coworker"), ("coworker", "coworker"),
                              ("hermes-loop", "engineering-loop"), ("hermes-brain", "project-brain"),
                              ("kit", None)):
-            source = ctx.kit / "kit.sh" if script is None else ctx.root / "bin" / script
+            source = selfupdate.stable_script(ctx.kit) if script is None else ctx.root / "bin" / script
             target = local_bin / name
             if target.exists() and not target.is_symlink():
                 warn(f"{target} exists and is not a link; left alone")

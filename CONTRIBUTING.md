@@ -48,6 +48,10 @@ python3 tests/drive_tui.py                   # the full-screen interface, throug
 ./install.sh --yes --dry-run --root /tmp/coworker-test
 ```
 
+### Releasing
+
+A release is a tag. Set the version in `kit/__init__.py`, give it a section in `CHANGELOG.md`, merge, then push the tag `v<version>`. The release workflow refuses a tag that does not match the version or has no changelog section, runs the tests, builds the files with `scripts/build-release.sh`, records build provenance and publishes. Nothing is uploaded by hand. `scripts/build-release.sh /tmp/dist` builds the same files locally, and the unit tests install from them through `get.sh` against a server on this machine.
+
 Keep a pull request to one concern. For a new platform, a new engine or a change to the answers-file format, open an issue first.
 
 ## Upstream

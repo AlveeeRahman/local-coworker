@@ -10,7 +10,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: The output of `./kit.sh --version`, and the commit if you know it.
+      description: The output of `kit --version`, and how you installed (the one-line installer, or from source at which commit).
     validations:
       required: true
   - type: textarea
@@ -27,14 +27,10 @@ body:
     validations:
       required: true
   - type: textarea
-    id: probe
+    id: report
     attributes:
-      label: Machine
-      description: The output of `./kit.sh probe`. It lists hardware and tool versions; read it before you paste it.
+      label: Report
+      description: "The output of `kit report`. It lists versions, hardware, what is installed, what the checks found and the end of the install log, with your home folder, account name, machine name and key-shaped text replaced. Read it before you paste it. If the install never got far enough for `kit report` to run, paste the output of `kit probe` and the error instead."
       render: text
-  - type: textarea
-    id: log
-    attributes:
-      label: Doctor output and the end of the log
-      description: "`kit doctor`, and the last 50 lines of `<install>/logs/kit.log`. Check they hold no key before you paste them."
-      render: text
+    validations:
+      required: true

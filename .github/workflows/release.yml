@@ -1,0 +1,101 @@
+name: release
+
+# Builds a release from a version tag (v1.2.3):
+#   local-coworker-<version>.tar.gz   the kit
+#   get.sh                            the one-line installer, carrying that archive's SHA-256
+#   VERSION, SHA256SUMS
+#   local-coworker-<version>.intoto.jsonl   Sigstore build provenance, also registered as a GitHub attestation
+#
+# Check a download with:
+#   sha256sum -c SHA256SUMS
+#   gh attestation verify local-coworker-<version>.tar.gz -R AlveeeRahman/local-coworker
+#
+# The tests run first, and the provenance is made before anything is published,
+# so a release never appears without it. Skipped while the repository is private.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write        # create the release and upload its files
+      id-token: write        # the OIDC token Sigstore signs the provenance with
+      attestations: write    # register the provenance with GitHub
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: The tag matches the kit's version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          have="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' kit/__init__.py)"
+          if [ "v$have" != "$TAG" ]; then
+            echo "tag $TAG but kit/__init__.py says $have" >&2
+            exit 1
+          fi
+          grep -q "^## $have" CHANGELOG.md || { echo "CHANGELOG.md has no section for $have" >&2; exit 1; }
+      # A release whose files are already there is left as it is. Uploading
+      # again would fail with "already exists" and turn the tag's commit red.
+      - id: existing
+        name: Check whether the release already has files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          count=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets | length' 2>/dev/null) || count=0
+          if [ "$count" -gt 0 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Release $TAG already has $count files. Leaving it as it is."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Tests, including installing from a locally built release
+        if: steps.existing.outputs.skip != 'true'
+        run: python -I -m unittest discover -s tests
+      - name: Build the release files
+        if: steps.existing.outputs.skip != 'true'
+        run: |
+          scripts/build-release.sh dist
+          (cd dist && sha256sum -c SHA256SUMS)
+      - id: attest
+        if: steps.existing.outputs.skip != 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - name: Publish the release
+        if: steps.existing.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          version="${TAG#v}"
+          cp "$BUNDLE" "dist/local-coworker-$version.intoto.jsonl"
+          # The notes are this version's section of the changelog.
+          awk -v want="## $version" '
+            index($0, want) == 1 { on = 1; next }
+            on && /^## / { exit }
+            on { print }' CHANGELOG.md > notes.md
+          {
+            echo
+            echo "Install: \`curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/get.sh | bash\`"
+            echo
+            echo "Verify a download: \`sha256sum -c SHA256SUMS\` and \`gh attestation verify local-coworker-$version.tar.gz -R $GITHUB_REPOSITORY\`"
+          } >> notes.md
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Local Coworker $version" \
+            --notes-file notes.md --verify-tag

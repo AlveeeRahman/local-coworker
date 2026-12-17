@@ -2,7 +2,17 @@
 
 ## Unreleased
 
-First public version.
+## 0.1.0 - 2026-12-17
+
+First release.
+
+- One-line install: `get.sh` downloads a release, checks it against a SHA-256 carried in the script, verifies build provenance when the GitHub CLI is present, and starts the installer. Releases are built by a workflow with Sigstore provenance.
+- `kit update` and `kit refresh`: replace the kit with the newest release and bring the install in line with its pins.
+- `kit uninstall`: removes the program and keeps your notes, keys and settings; `--purge` removes the folder. It never follows a link.
+- `kit report`: a description of the install with names, the home folder and key-shaped text replaced, for bug reports.
+- The launchers start Python in isolated mode, so a folder called `kit` where you stand, or a `PYTHONPATH`, cannot replace the kit's code.
+- A new install answers Hermes's telemetry question with "no" unless you have already answered it.
+- Documentation: troubleshooting by symptom, installing and removing, and what contacts the network.
 
 - Skill packs: nine skills from five repositories, each fetched at a pinned commit, with a question in the installer and `kit add skills` / `kit remove skills`. The `agent-reach` research skill ships with the kit.
 - `sudo` is hidden from the Hermes installer the kit runs, and a missing `libatomic` stops the install with the command to run.

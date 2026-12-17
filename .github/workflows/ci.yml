@@ -41,7 +41,7 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Shell syntax
         run: |
-          for script in install.sh kit.sh overlay/bin/engineering-loop overlay/bin/project-brain \
+          for script in install.sh kit.sh get.sh scripts/build-release.sh overlay/bin/engineering-loop overlay/bin/project-brain \
                         overlay/bin/deskdive-local overlay/checks/speed/browser-task.sh; do
             bash -n "$script"
           done

@@ -1,16 +1,19 @@
-"""Command line: install, add, remove, list, doctor, probe, models, profiles, repin."""
+"""Command line: install, add, remove, list, doctor, report, update, refresh, uninstall, and the rest."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, catalog, cloud, doctor, fit, hf, llmfit, probe, stages, ui as ui_mod, wizard
+from . import (__version__, catalog, cloud, doctor, fit, hf, llmfit, probe, selfupdate, stages, ui as ui_mod,
+               uninstall, wizard)
 from .context import Context
-from .util import KitError, Runner, human, say, step, warn
+from .util import KIT_ROOT, KitError, Runner, human, say, step, warn
 
 ROOT_NOTE = Path.home() / ".config" / "local-coworker" / "root"
 INSTALL_ORDER = ["hermes", "engine", "keys", "overlay", "addons", "skills", "models", "browser", "desktop", "voice",
@@ -442,7 +445,10 @@ def cmd_profiles(args) -> int:
 
 def cmd_repin(args) -> int:
     """Put Hermes back on the pinned commit and re-apply the patch after a `hermes update`."""
-    ctx = make_context(args)
+    return repin(make_context(args))
+
+
+def repin(ctx) -> int:
     pin = ctx.pins["hermes-agent"]
     step("Returning Hermes to the pinned commit")
     dirty = ctx.runner.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ctx.checkout,
@@ -454,6 +460,132 @@ def cmd_repin(args) -> int:
     ctx.runner.run(["git", "checkout", "--detach", pin["commit"]], cwd=ctx.checkout)
     stages.apply_patches(ctx, ctx.checkout, ctx.kit / "patches" / "hermes-agent", pin["patches"])
     say("  done. Restart: coworker gateway restart --detach")
+    return 0
+
+
+# ------------------------------------------------------------------ update / refresh / uninstall / report
+def cmd_update(args) -> int:
+    """Replace the kit with the newest release, then bring the install in line with it."""
+    home = selfupdate.managed_home()
+    latest = selfupdate.latest_version()
+    if not selfupdate.newer(latest):
+        say(f"Local Coworker {__version__} is the newest release.")
+        return 0
+    if args.check:
+        say(f"Local Coworker {latest} is available (this is {__version__}). Run: kit update")
+        return 0
+    if home is None:
+        say(f"Local Coworker {latest} is available (this is {__version__}).\n"
+            f"This kit is a source checkout at {KIT_ROOT}, so it is not replaced for you: "
+            "update it with `git pull`, then run `kit refresh`.")
+        return 0
+    step(f"Updating the kit from {__version__} to {latest}")
+    if args.dry_run:
+        say(f"  would download, check and unpack local-coworker-{latest}.tar.gz into {home / 'versions' / latest}")
+        return 0
+    selfupdate.install_release(home, latest)
+    say(f"  the kit is now {latest}")
+    root = (Path(args.root).expanduser() if args.root else default_root()).resolve()
+    if not (root / "kit-state.json").is_file():
+        say(f"  no install was found at {root}, so there is nothing else to update.")
+        return 0
+    # The new kit applies its own pins: this process is still the old one.
+    return subprocess.call([str(home / "current" / "kit.sh"), "refresh", "--root", str(root), "--ui", "none"])
+
+
+def cmd_refresh(args) -> int:
+    """Bring an install in line with this kit's pins: Hermes and its patch, the kit's own files, and
+    the small components. Anything that would need a rebuild or a large download is named, not done."""
+    ctx = make_context(args)
+    state = ctx.state()
+    components = state.get("components", {})
+    if not ctx.hermes_bin.exists() and not ctx.runner.dry_run:
+        raise KitError(f"Hermes is not installed at {ctx.checkout}. Run the installer first.")
+    pin = ctx.pins["hermes-agent"]
+    if not ctx.runner.dry_run and stages._head(ctx.checkout) != pin["commit"]:
+        repin(ctx)
+    else:
+        stages.apply_patches(ctx, ctx.checkout, ctx.kit / "patches" / "hermes-agent", pin["patches"])
+    stages.stage_overlay(ctx)
+    if state.get("models"):
+        stages.stage_profiles(ctx)
+    for name in ("addons", "skills", "traces"):
+        if name in components:
+            if name == "skills":
+                # Only the packs this install took, not every pack the new kit knows.
+                have = set((components["skills"] or {}).get("installed") or [])
+                ctx.options["skill_packs"] = [pack for pack, spec in ctx.pins["skill-packs"].items()
+                                              if have & {skill["name"] for skill in spec["skills"]}]
+                if not ctx.options["skill_packs"]:
+                    continue
+            stages.STAGES[name](ctx)
+    advice = []
+    engine = components.get("engine") or {}
+    if engine.get("kind") == "tandem" and engine.get("commit") and \
+            not ctx.pins["tandem.cpp"]["commit"].startswith(str(engine["commit"])):
+        advice.append("the Tandem engine pin changed: kit add engine --rebuild   (about 10 minutes)")
+    desktop = components.get("desktop") or {}
+    if desktop.get("commit") and desktop["commit"] != ctx.pins["deskdive"]["commit"]:
+        advice.append("the DeskDive pin changed: kit add desktop --rebuild")
+    if advice:
+        say("\nNot done for you, because each takes a build:\n  " + "\n  ".join(advice))
+    if ctx.runner.dry_run:
+        return 0
+    step("Checking")
+    say("  restart the agent's background process to load the changes: coworker gateway restart --detach")
+    return doctor.report(doctor.run(ctx))
+
+
+def cmd_uninstall(args) -> int:
+    root = (Path(args.root).expanduser() if args.root else default_root())
+    uninstall.check(root)
+    root = root.resolve()
+    home = selfupdate.managed_home()
+    remove_kit = bool(args.kit and home)
+    found = uninstall.plan(root, KIT_ROOT, Path.home() / ".local" / "bin", home, purge=args.purge,
+                           remove_kit=remove_kit)
+    say(uninstall.describe(found, home, remove_kit) + "\n")
+    runner = Runner(dry_run=args.dry_run)
+    if not args.yes and not args.dry_run:
+        interface = ui_mod.pick("plain" if args.ui in ("auto", "tui", "dialog") else args.ui)
+        if not interface.interactive:
+            raise KitError("no terminal to ask on. Add --yes to go ahead, or --dry-run to see what would happen.")
+        question = (f"Delete {root} and everything in it? This cannot be undone." if args.purge
+                    else f"Remove the program files from {root}?")
+        if not interface.confirm("go", question, default=False):
+            say("Nothing was removed.")
+            return 0
+
+    def stop():
+        hermes = root / "hermes-agent" / ".hermes" / "bin" / "hermes"
+        if hermes.exists():
+            env = {"HERMES_HOME": str(root)}
+            for action in ("stop", "uninstall"):
+                # Stops the background process and removes the login service, if there is one.
+                runner.run([hermes, "gateway", action], env=env, check=False, capture=True, quiet=True, timeout=120)
+
+    uninstall.run(found, runner, stop)
+    if not args.dry_run and ROOT_NOTE.is_file() and ROOT_NOTE.read_text(encoding="utf-8").strip() == str(root):
+        ROOT_NOTE.unlink()
+    if remove_kit:
+        say(f"  removing the kit at {home}")
+        if not args.dry_run:
+            shutil.rmtree(home, ignore_errors=True)
+    say("\nDone." if not args.dry_run else "\nDry run: nothing was removed.")
+    if not args.purge:
+        say(f"Your notes, keys, settings and chat history are still in {root}. Install into the same folder to "
+            "use them again, or run `kit uninstall --purge` to delete them.")
+    say("Left as they are: the download caches of uv and npm (~/.cache/uv, ~/.npm), and the line that puts "
+        "~/.local/bin on your PATH.")
+    return 0
+
+
+def cmd_report(args) -> int:
+    from . import report
+    ctx = make_context(args)
+    say(report.build(ctx))
+    say("\nRead it before you post it. Names, the home folder and key-shaped text were replaced, "
+        "but only you know what else is private.")
     return 0
 
 
@@ -527,6 +659,21 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("profiles", help="rewrite the launch profiles for the installed models")
     common(p)
     p.set_defaults(func=cmd_profiles)
+    p = sub.add_parser("update", help="replace the kit with the newest release and bring the install in line")
+    common(p)
+    p.add_argument("--check", action="store_true", help="only say whether a newer release exists")
+    p.set_defaults(func=cmd_update)
+    p = sub.add_parser("refresh", help="bring the install in line with this kit's pins (after an update or a git pull)")
+    common(p)
+    p.set_defaults(func=cmd_refresh)
+    p = sub.add_parser("uninstall", help="remove the program files; your notes, keys and settings stay unless --purge")
+    common(p)
+    p.add_argument("--purge", action="store_true", help="delete the whole install folder, your notes and keys included")
+    p.add_argument("--kit", action="store_true", help="also delete the kit itself, when get.sh installed it")
+    p.set_defaults(func=cmd_uninstall)
+    p = sub.add_parser("report", help="print a description of the install that is safe to paste into an issue")
+    common(p)
+    p.set_defaults(func=cmd_report)
     p = sub.add_parser("repin", help="return Hermes to the pinned commit and re-apply the patch")
     common(p)
     p.set_defaults(func=cmd_repin)

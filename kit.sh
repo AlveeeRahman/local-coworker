@@ -3,4 +3,5 @@
 set -euo pipefail
 here="$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd -P)"
 python="${KIT_PYTHON:-python3}"
-exec env PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" "$python" -m kit "$@"
+# -I: nothing from the current folder, PYTHONPATH or the user's site-packages is importable.
+exec "$python" -I "$here/kit/__main__.py" "$@"

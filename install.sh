@@ -50,7 +50,8 @@ main() {
   version="$("$python" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
   echo "Local Coworker installer (Python $version)"
   export KIT_PYTHON="$python"
-  exec env PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" "$python" -m kit install "$@"
+  # -I: nothing from the current folder, PYTHONPATH or the user's site-packages is importable.
+  exec "$python" -I "$here/kit/__main__.py" install "$@"
 }
 
 main "$@"

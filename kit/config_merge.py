@@ -4,9 +4,11 @@ Run with Hermes's own Python, which ships ruamel.yaml:
 
     python config_merge.py /path/to/config.yaml < patch.json
 
-The patch is ``{"set": {...nested values...}, "append": {"dotted.key": [items]},
-"remove": ["dotted.key", ...]}``. ``set`` merges dictionaries and replaces
-everything else. ``append`` adds missing items to a list. Prints the dotted keys
+The patch is ``{"set": {...nested values...}, "default": {...nested values...},
+"append": {"dotted.key": [items]}, "remove": ["dotted.key", ...]}``. ``set``
+merges dictionaries and replaces everything else. ``default`` fills in only what
+is missing, so an answer the user already gave is kept. ``append`` adds missing
+items to a list. Prints the dotted keys
 it changed, one per line, and leaves the file alone when nothing changes.
 """
 
@@ -25,6 +27,17 @@ def merge(target, patch, path, changed):
             changed.append(here)
 
 
+def fill(target, patch, path, changed):
+    """Like merge, but a value that is already there wins."""
+    for key, value in patch.items():
+        here = f"{path}.{key}" if path else str(key)
+        if key not in target:
+            target[key] = value
+            changed.append(here)
+        elif isinstance(value, dict) and isinstance(target[key], dict):
+            fill(target[key], value, here, changed)
+
+
 def walk(target, dotted, create=False):
     parts = dotted.split(".")
     for part in parts[:-1]:
@@ -39,6 +52,7 @@ def walk(target, dotted, create=False):
 def apply(data, patch):
     changed = []
     merge(data, patch.get("set") or {}, "", changed)
+    fill(data, patch.get("default") or {}, "", changed)
     for dotted, items in (patch.get("append") or {}).items():
         parent, leaf = walk(data, dotted, create=True)
         current = parent.get(leaf)
