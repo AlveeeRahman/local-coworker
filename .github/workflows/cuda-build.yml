@@ -1,0 +1,70 @@
+name: cuda-build
+
+# Builds the Tandem engine in NVIDIA's own CUDA development containers, one per
+# CUDA version, with nothing installed but what dependencies.json declares.
+#
+# A hosted runner has no GPU, so this proves the part that can be proved without
+# one: for each toolkit the pinned source is fetched, the patches apply, CMake
+# configures, and the server compiles and links, needing nothing at run time but
+# the library the GPU driver provides. Whether it then runs is only known on the
+# machines listed in the README.
+#
+# It takes most of an hour per version, so it runs when the engine's pin or
+# patches change, once a week, and on request, not on every push.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "patches/tandem.cpp/**"
+      - "scripts/cuda-build-check.sh"
+      - ".github/workflows/cuda-build.yml"
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cuda-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: CUDA ${{ matrix.cuda }} on ${{ matrix.os }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Each image is pinned to its digest. 12.8 is the toolkit the engine was first built with;
+          # 12.4 is an older 12.x on the previous Ubuntu; 13.0 is the first release that does not
+          # need the CUDA 12 patch; 13.5 is the newest.
+          - cuda: "12.4.1"
+            os: ubuntu22.04
+            digest: sha256:5645fec64549cc35930eee9d85aafd2b0006c0c3f22632be5a1d85e2604e9749
+          - cuda: "12.8.1"
+            os: ubuntu24.04
+            digest: sha256:4b9ed5fa8361736996499f64ecebf25d4ec37ff56e4d11323ccde10aa36e0c43
+          - cuda: "13.0.1"
+            os: ubuntu24.04
+            digest: sha256:84e5f33efdccadc21599978ea7e6ed80cbe19bb432f9c339b15a66c4025ac983
+          - cuda: "13.5.1"
+            os: ubuntu24.04
+            digest: sha256:840b790020cfefa455e9861d1cf7a1f90a6b573b1b6c03cd42137a97ba936f84
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make room for the CUDA image
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h / | tail -n 1
+      - name: Build the engine with only the declared packages
+        env:
+          IMAGE: nvidia/cuda@${{ matrix.digest }}
+        run: |
+          # The CUDA toolkit comes from the image; everything else is what the kit declares.
+          packages="$(./kit.sh deps --apt core) cmake build-essential"
+          docker run --rm -v "$PWD":/src:ro "$IMAGE" bash /src/scripts/cuda-build-check.sh 89 $packages

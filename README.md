@@ -38,7 +38,7 @@ With the one-line install the same options go after `bash -s --`, for example `c
 
 Everything goes into one folder (default `~/coworker`) plus five links in `~/.local/bin`: `coworker`, `hermes-coworker`, `hermes-loop`, `hermes-brain` and `kit`. A link that already belongs to another install is left alone. The one-line installer keeps the kit itself in `~/.local/share/local-coworker`. Three other things are written outside those folders: a one-line note of where the install is (`~/.config/local-coworker/root`), the download caches of `uv` and `npm`, and, if `~/.local/bin` is not on your `PATH`, one line that Hermes's installer adds to your shell's startup file.
 
-**Needs:** Python 3.9+, `git`, `curl`. An NVIDIA GPU with `cmake`, `gcc` and the CUDA toolkit (`nvcc`) to build the Tandem engine; Rust 1.89+ for desktop control. The installer names what is missing and how to get it.
+**Needs:** Python 3.9+, `git` 2.25+, `curl` and `libatomic1`. An NVIDIA GPU with `cmake`, `gcc`, `g++`, `make` and the CUDA toolkit (`nvcc`) to build the Tandem engine; Rust 1.89+ for desktop control. The full list, with package names for Ubuntu, Debian and Fedora, is [docs/dependencies.md](docs/dependencies.md); `kit deps` checks it against your machine, and the installer names everything that is missing before it changes anything.
 
 ## What it asks
 
@@ -86,7 +86,7 @@ kit report                      # a description of the install that is safe to p
 kit uninstall                   # remove the program; your notes, keys and settings stay unless --purge
 ```
 
-Something not working: [docs/troubleshooting.md](docs/troubleshooting.md). Updating and removing: [docs/lifecycle.md](docs/lifecycle.md). What contacts the network and what is collected (by this kit: nothing): [docs/network-and-privacy.md](docs/network-and-privacy.md).
+How this project is held to reproducibility, given that an AI agent wrote most of it: [docs/reproducibility.md](docs/reproducibility.md). Something not working: [docs/troubleshooting.md](docs/troubleshooting.md). Updating and removing: [docs/lifecycle.md](docs/lifecycle.md). What contacts the network and what is collected (by this kit: nothing): [docs/network-and-privacy.md](docs/network-and-privacy.md).
 
 In the chat:
 
@@ -228,8 +228,9 @@ profiles/           measured launch settings, one file per hardware
 patches/            hermes-agent, tandem.cpp, deskdive
 overlay/            launchers, plugins, skills and checks copied into the install
 tests/              unit tests and the interface driver
-docs/               troubleshooting, installing and removing, network and privacy, answers file example
-scripts/            build-release.sh, which the release workflow and the tests both use
+dependencies.json   everything the kit needs from the machine; checked by a test, the installer and CI
+docs/               reproducibility, dependencies, troubleshooting, installing and removing, network and privacy
+scripts/            build-release.sh, and the container tests: clean-room.sh and cuda-build-check.sh
 ```
 
 Why Python's standard library and not TypeScript or Rust: an installer has to run before anything is installed. A Node interface would need Node first; a Rust one would need a compiler, or prebuilt binaries and a signing pipeline. Python 3 with `curses` is already on the machines this targets.

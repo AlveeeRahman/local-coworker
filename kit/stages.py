@@ -15,7 +15,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from . import catalog, cloud, fit, hf, profiles, selfupdate
+from . import catalog, cloud, deps, fit, hf, profiles, selfupdate
 from .context import Context
 from .util import KitError, download, human, output, safe_text, say, sha256_file, step, warn, which
 
@@ -140,21 +140,27 @@ def stage_engine(ctx: Context) -> None:
     step("Model engine (Tandem)")
     pin = ctx.pins["tandem.cpp"]
     given = ctx.options.get("engine_binary")
+    hw = ctx.hw
+    has_gpu = bool(hw.get("gpu") and hw["gpu"]["vendor"] == "nvidia")
+    arch = ctx.options.get("cuda_arch")
     if given:
         binary = Path(given).expanduser().resolve()
         if not ctx.runner.dry_run and not binary.is_file():
             raise KitError(f"--engine-binary {binary} does not exist")
         say(f"  using the engine at {binary}")
     else:
-        hw = ctx.hw
-        if not (hw["gpu"] and hw["gpu"]["vendor"] == "nvidia"):
+        # --cuda-arch names the GPU generation to compile for, so the engine can be built on a
+        # machine whose GPU is absent or different (a build server, CI). It is then built and
+        # checked but not put into use here: without a GPU it cannot start.
+        if arch and not re.fullmatch(r"\d{2,3}(;\d{2,3})*", str(arch)):
+            raise KitError("--cuda-arch takes CUDA compute capabilities without the dot, such as 89, or 75;86;89")
+        if not has_gpu and not arch:
             say("  no NVIDIA GPU: keeping Hermes's own engine. Models that need Tandem are not offered.")
             ctx.mark("engine", kind="stock")
             return
-        missing = [tool for tool in ("cmake", "nvcc", "gcc", "git") if not hw["tools"].get(tool)]
-        if missing:
-            raise KitError("building the Tandem engine needs: " + ", ".join(missing) + ".\n"
-                           "  Ubuntu: sudo apt install build-essential cmake nvidia-cuda-toolkit\n"
+        lacking = [need for need in deps.missing(["engine"]) if has_gpu or need.get("command") != "nvidia-smi"]
+        if lacking and not ctx.runner.dry_run:
+            raise KitError("building the Tandem engine needs:\n" + deps.advice(lacking) + "\n"
                            "  Or run with --no-tandem to keep Hermes's own engine.")
         source = ctx.root / "engine" / "tandem.cpp"
         build = ctx.root / "engine" / "build"
@@ -169,8 +175,15 @@ def stage_engine(ctx: Context) -> None:
         if binary.exists() and _engine_version(binary)[0] == pin["engine_tag"] and not ctx.options.get("rebuild"):
             say(f"  engine already built: {binary}")
         else:
-            ctx.runner.run(["cmake", "-S", source, "-B", build, *pin["cmake"], "-DCMAKE_CUDA_ARCHITECTURES=native"])
+            ctx.runner.run(["cmake", "-S", source, "-B", build, *pin["cmake"],
+                            f"-DCMAKE_CUDA_ARCHITECTURES={arch or 'native'}"])
             ctx.runner.run(["cmake", "--build", build, "--target", "llama-server", "-j", str(hw["cores"])])
+    if not given and arch and not has_gpu and not ctx.runner.dry_run:
+        if not binary.is_file():
+            raise KitError(f"the build finished without producing {binary}")
+        say(f"  built {binary} for CUDA architecture {arch} (CUDA toolkit {hw.get('toolkit_cuda') or 'unknown'}).\n"
+            "  It was not started or put into use: this machine has no NVIDIA GPU to run it on.")
+        return
     tag, commit = (pin["engine_tag"], pin["commit"][:9]) if ctx.runner.dry_run else _engine_version(binary)
     if not tag:
         raise KitError(f"{binary} did not report a build number. It is not a usable llama-server.")

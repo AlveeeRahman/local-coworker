@@ -10,8 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import (__version__, catalog, cloud, doctor, fit, hf, llmfit, probe, selfupdate, stages, ui as ui_mod,
-               uninstall, wizard)
+from . import (__version__, catalog, cloud, deps, doctor, hf, llmfit, probe, selfupdate, stages,
+               ui as ui_mod, uninstall, wizard)
 from .context import Context
 from .util import KIT_ROOT, KitError, Runner, human, say, step, warn
 
@@ -74,6 +74,7 @@ def make_context(args, *, root: Path | None = None, answers: dict | None = None)
                "tts": getattr(args, "tts", None), "asr": getattr(args, "asr", None),
                "force_links": getattr(args, "force_links", False), "rebuild": getattr(args, "rebuild", False),
                "browser_path": getattr(args, "browser", None), "dry_run": dry,
+               "cuda_arch": getattr(args, "cuda_arch", None),
                "tandem": not getattr(args, "no_tandem", False), "links": not getattr(args, "no_links", False)}
     stages.check_root(root)
     return Context(root=root, runner=runner, ui=interface, hw=probe.scan(root), options=options)
@@ -136,6 +137,15 @@ def cmd_install(args) -> int:
     finally:
         interface.close()   # give the terminal back before any stage prints
     say("\n" + plan)
+    # Everything the chosen install needs from this machine, checked before anything is changed,
+    # so a missing program is one message now and not a failure half way through.
+    lacking = deps.missing(deps.wanted(options))
+    if lacking:
+        text = "this machine lacks what the chosen install needs:\n" + deps.advice(lacking)
+        if args.dry_run:
+            say("\nNote: " + text + "\n  A real install would stop here.")
+        else:
+            raise KitError(text + "\nNothing was changed. Install those and run the same command again.")
     runner = Runner(dry_run=args.dry_run, log=None if args.dry_run else root / "logs" / "kit.log")
     ctx = Context(root=root, runner=runner, ui=interface, hw=hw, options=options)
     order = [name for name in INSTALL_ORDER if _wanted(name, options)]
@@ -158,6 +168,10 @@ def cmd_install(args) -> int:
     if args.dry_run:
         say("\nDry run finished. Nothing was changed.")
         return 0
+    # What this install was made with: the versions that were actually on the machine.
+    state = ctx.state()
+    state["environment"] = probe.environment(hw, __version__)
+    ctx.save_state(state)
     step("Checking the install")
     code = doctor.report(doctor.run(ctx, live=False))
     say(f"\nStart the agent with:  coworker        (or {root / 'bin' / 'coworker'})\n"
@@ -224,6 +238,8 @@ def cmd_add(args) -> int:
                 ctx.ui.close()
             ctx.options["plugin_packs"] = list(extra)
         stages.STAGES[what](ctx)
+        if what == "engine" and ctx.options.get("cuda_arch") and not (ctx.hw.get("gpu") or {}).get("vendor") == "nvidia":
+            return 0    # built for a GPU that is not here: there is no install to check
         if what in ("browser", "desktop", "plugins"):
             say("  restart the agent's background process to load it: coworker gateway restart --detach")
     else:
@@ -605,6 +621,37 @@ def cmd_uninstall(args) -> int:
     return 0
 
 
+def cmd_deps(args) -> int:
+    """Show what the kit needs from the machine, and what of it is missing here."""
+    data = deps.manifest()
+    if args.markdown:
+        say(deps.markdown())
+        return 0
+    if args.apt is not None or args.dnf is not None:
+        names = args.apt if args.apt is not None else args.dnf
+        unknown = [name for name in names if name not in data]
+        if unknown:
+            raise KitError(f"unknown component: {', '.join(unknown)}. There are: {', '.join(data)}")
+        say(" ".join(deps.packages(names or ["core"], "apt" if args.apt is not None else "dnf")))
+        return 0
+    lacking = 0
+    for name, part in data.items():
+        say(f"\n{part['what']} ({name})")
+        for need in part["needs"]:
+            ok, found = deps.present(need)
+            if need.get("provided_by"):
+                status = "comes with Hermes"
+            elif ok:
+                status = "ok"
+            elif need.get("optional"):
+                status = "optional, not found"
+            else:
+                status, lacking = "MISSING", lacking + (1 if name == "core" else 0)
+            say(f"  {status:<19} {deps.label(need):<22} {need['why']}")
+    say("\n`kit deps --apt core engine` prints the Ubuntu packages for those components.")
+    return 1 if lacking else 0
+
+
 def cmd_report(args) -> int:
     from . import report
     ctx = make_context(args)
@@ -636,6 +683,9 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--force-links", action="store_true",
                        help="point the ~/.local/bin commands here even if they belong to another install")
         p.add_argument("--rebuild", action="store_true", help="build the engine again even if it is already built")
+        p.add_argument("--cuda-arch", metavar="CAPS",
+                       help="compile the engine for these CUDA compute capabilities (89, or 75;86;89) instead of "
+                            "this machine's GPU; with no GPU here the engine is built and checked but not used")
         p.add_argument("--browser", metavar="PATH", help="the browser Playwright should drive, instead of testing for one")
         p.add_argument("--no-vision", action="store_true", help="skip image projectors")
         p.add_argument("--tts", help="speech engine for `add voice`: qwen3-tts (default), piper, kittentts")
@@ -696,6 +746,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--purge", action="store_true", help="delete the whole install folder, your notes and keys included")
     p.add_argument("--kit", action="store_true", help="also delete the kit itself, when get.sh installed it")
     p.set_defaults(func=cmd_uninstall)
+    p = sub.add_parser("deps", help="what the kit needs from the machine, and what of it is missing here")
+    p.add_argument("--markdown", action="store_true", help="print the list as a page (docs/dependencies.md)")
+    p.add_argument("--apt", nargs="*", metavar="COMPONENT", help="print Ubuntu/Debian package names for components")
+    p.add_argument("--dnf", nargs="*", metavar="COMPONENT", help="print Fedora package names for components")
+    p.set_defaults(func=cmd_deps)
     p = sub.add_parser("report", help="print a description of the install that is safe to paste into an issue")
     common(p)
     p.set_defaults(func=cmd_report)

@@ -10,7 +10,6 @@ from pathlib import Path
 
 from . import catalog
 from .context import Context
-from .stages import engine_facts
 from .util import output, say, which
 
 PASS, FAIL, WARN, SKIP = "pass", "FAIL", "warn", "skip"
@@ -65,7 +64,6 @@ def run(ctx: Context, live: bool = False) -> list[tuple[str, str, str, str]]:
     # --- engine
     runtime = config.get("local_runtime") or {}
     binary = runtime.get("engine_binary") or ""
-    engine = engine_facts(ctx)
     if binary:
         exists = Path(binary).is_file()
         add(PASS if exists else FAIL, "engine binary exists", binary, "" if exists else "run: kit add engine")

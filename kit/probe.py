@@ -167,6 +167,18 @@ def assume(hw: dict, vram_gib: float | None, ram_gib: float | None) -> dict:
     return planned
 
 
+def environment(hw: dict, kit_version: str) -> dict:
+    """What an install was made with: the versions on the machine at the time. Kept in the
+    state file so a later problem can be compared against the conditions that worked."""
+    import platform
+    import time
+    gpu = hw.get("gpu") or {}
+    return {"recorded": time.strftime("%Y-%m-%d"), "kit": kit_version, "python": platform.python_version(),
+            "distro": hw.get("distro", ""), "arch": hw.get("arch", ""), "glibc": hw.get("glibc", ""),
+            "gpu": gpu.get("name", ""), "driver": gpu.get("driver", ""), "driver_cuda": hw.get("driver_cuda", ""),
+            "toolkit_cuda": hw.get("toolkit_cuda", ""), "tools": dict(hw.get("tools") or {})}
+
+
 def summary(hw: dict) -> list[str]:
     gib = 1 << 30
     lines = ["(planning for assumed hardware, not this machine)"] if hw.get("assumed") else []

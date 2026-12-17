@@ -18,7 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from kit import config_merge, report, selfupdate, uninstall  # noqa: E402
+from kit import config_merge, deps, report, selfupdate, uninstall  # noqa: E402
 from kit.util import KIT_ROOT, KitError, Runner  # noqa: E402
 
 
@@ -207,6 +207,72 @@ class Uninstalling(unittest.TestCase):
         uninstall.run(found, Runner())
         self.assertTrue((self.root / ".env").exists())
         self.assertTrue((self.outside / "linked.gguf").exists())
+
+
+class Dependencies(unittest.TestCase):
+    """The list of what the kit needs from the machine must cover what the code really calls."""
+
+    # Present on every Linux system as part of the base system (coreutils, sed, grep, awk, util-linux).
+    BASE = {"sed", "awk", "grep", "cut", "tr", "mktemp", "readlink", "uname", "id", "ln", "mv", "rm", "mkdir",
+            "rmdir", "cat", "dirname", "sleep", "tee", "sort", "head", "tail", "printf", "echo", "env", "chmod"}
+    # The kit's own commands, looked up on PATH only to say whether they are there.
+    OWN = {"coworker", "hermes-coworker", "kit"}
+
+    def declared(self):
+        names = set()
+        for part in deps.manifest().values():
+            for need in part["needs"]:
+                if "command" in need:
+                    names.update([need["command"], *need.get("alternatives", [])])
+        return names
+
+    def test_every_program_the_code_calls_is_declared(self):
+        import re
+        called = {}
+        call = re.compile(r'(?:\brun|\boutput|subprocess\.run|subprocess\.call|Popen)\(\s*\[\s*"([A-Za-z0-9_.+-]+)"')
+        probe = re.compile(r'\bwhich\("([A-Za-z0-9_.+-]+)"\)')
+        for path in sorted((KIT_ROOT / "kit").glob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            for name in call.findall(text) + probe.findall(text):
+                called.setdefault(name, path.name)
+        shell = re.compile(r"\b(curl|wget|tar|unzip|xz|gzip|sha256sum|shasum|git|gh|python3|jq|sudo|make|cmake|docker)\b")
+        for script in ("get.sh", "install.sh", "kit.sh"):
+            code = "\n".join(line for line in (KIT_ROOT / script).read_text(encoding="utf-8").splitlines()
+                             if not line.lstrip().startswith("#") and "echo" not in line and "fail " not in line)
+            for name in shell.findall(code):
+                called.setdefault(name, script)
+        undeclared = {name: where for name, where in called.items()
+                      if name not in self.declared() and name not in self.BASE and name not in self.OWN}
+        self.assertEqual(undeclared, {}, "called by the code but missing from dependencies.json")
+        self.assertNotIn("sudo", called)
+
+    def test_the_page_for_people_matches_the_list(self):
+        page = (KIT_ROOT / "docs" / "dependencies.md").read_text(encoding="utf-8")
+        self.assertEqual(page.strip(), deps.markdown().strip(), "run: ./kit.sh deps --markdown > docs/dependencies.md")
+
+    def test_package_lists_are_plain_names_and_core_comes_first(self):
+        core = deps.packages(["core"])
+        self.assertIn("python3", core)
+        self.assertIn("ca-certificates", core)
+        both = deps.packages(["core", "engine"])
+        self.assertEqual(both[:len(core)], core)
+        for name in both + deps.packages(["core", "engine", "desktop", "listen"], "dnf", include_optional=True):
+            self.assertRegex(name, r"^[a-z0-9][a-z0-9.+-]*$")
+
+    def test_what_is_missing_is_reported_all_at_once(self):
+        with mock.patch.object(deps, "which", lambda name: None), mock.patch.object(deps, "_library", lambda name: False):
+            lacking = deps.missing(["core", "engine"])
+            names = [deps.label(need) for need in lacking]
+            for expected in ("python3", "git", "curl", "libatomic.so.1", "nvcc", "cmake", "g++", "make"):
+                self.assertIn(expected, names)
+            self.assertNotIn("gh", names)                      # optional
+            text = deps.advice(lacking)
+            self.assertIn("sudo apt install", text)
+            self.assertIn("build-essential", text)
+        self.assertEqual(deps.wanted({"brain": "cloud", "tandem": True}), ["core"])
+        self.assertEqual(deps.wanted({"brain": "local", "tandem": True, "desktop": True}), ["core", "engine", "desktop"])
+        self.assertEqual(deps.wanted({"tandem": True, "engine_binary": "/x", "desktop": True, "deskdive_binary": "/y"}),
+                         ["core"])
 
 
 class Launcher(unittest.TestCase):

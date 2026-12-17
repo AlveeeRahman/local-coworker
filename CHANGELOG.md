@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reproducibility, after arXiv:2512.22387: `dependencies.json` declares everything the kit needs from the machine; a test fails if the code calls an undeclared program; the installer checks the whole list before changing anything (`kit deps`); CI installs in bare Ubuntu, Debian and Fedora containers with only the declared packages; the engine is built in NVIDIA's CUDA 12.4, 12.8, 13.0 and 13.5 containers. Each install records the versions it was made with.
+- `--cuda-arch` builds the engine for a GPU generation that is not in the machine.
+- Static checks in CI: pyflakes and shellcheck.
+
 - Skill packs: Hermes's own optional skills `llm-wiki`, `research-paper-writing`, `grill-me` and `ast-grep` (copied from the pinned checkout), and `avoid-ai-writing`.
 - Extra plugins, off unless chosen: `planning-with-files` and `hermes-lcm`. `kit add plugins`, `kit remove plugins`.
 - One role for each skill: a "Which skill for which job" section in `SOUL.md`, generated from what is installed, and a `kit doctor` check that no two skills share a name.

@@ -136,10 +136,16 @@ def run(found: dict, runner, stop=None) -> None:
             item.unlink()
         elif item.is_dir():
             # rmtree removes links themselves and never what they point at.
-            shutil.rmtree(item, onerror=_report)
+            _rmtree(item)
     if found["purge"] and not runner.dry_run and found["root"].exists():
         warn(f"some files under {found['root']} could not be removed (see above). Delete the folder by hand.")
 
 
-def _report(function, path, info) -> None:
-    warn(f"could not remove {path}: {info[1]}")
+def _rmtree(folder: Path) -> None:
+    """Remove a folder, reporting what could not be removed. The error hook changed name in
+    Python 3.12 and the old one is going away, so both are handled."""
+    import sys
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(folder, onexc=lambda function, path, error: warn(f"could not remove {path}: {error}"))
+    else:
+        shutil.rmtree(folder, onerror=lambda function, path, info: warn(f"could not remove {path}: {info[1]}"))

@@ -4,7 +4,7 @@
 The model gets two tools and one task on a GTK form. Reports per-call latency,
 tokens and whether the form ended in the expected state.
 """
-import argparse, base64, json, os, subprocess, sys, time, urllib.request
+import argparse, json, os, subprocess, sys, time, urllib.request
 from pathlib import Path
 HOME = Path(os.environ.get("HERMES_HOME") or Path(__file__).resolve().parents[2])
 ap = argparse.ArgumentParser()

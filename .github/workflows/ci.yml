@@ -47,6 +47,14 @@ jobs:
           done
       - name: Python compiles
         run: python -m compileall -q kit overlay tests
+      - name: No undefined names or unused code (pyflakes, hash-locked)
+        if: matrix.python == '3.12'
+        run: |
+          python -m pip install --quiet --require-hashes -r locks/dev/requirements.txt
+          python -m pyflakes kit overlay tests
+      - name: Shell scripts pass shellcheck at error level
+        if: matrix.python == '3.12'
+        run: shellcheck --severity=error install.sh kit.sh get.sh scripts/*.sh
       - name: Dry run, planned for a 20 GiB GPU
         run: |
           KIT_PYTHON=python ./install.sh --yes --dry-run --assume-vram 20 --assume-ram 60 --root "$RUNNER_TEMP/dry" | tee plan.txt
@@ -65,6 +73,45 @@ jobs:
       - name: Full-screen interface through a pseudo-terminal
         if: matrix.python == '3.12'
         run: KIT_PYTHON=python python tests/drive_tui.py
+
+  # The paper's test (arXiv:2512.22387): does it run in a clean environment that holds only the
+  # dependencies it declares? Each container starts as a bare base system, gets exactly the packages
+  # `kit deps` lists for the core install, and then an ordinary user runs the unit tests and the
+  # install. A dependency the list forgot fails here.
+  clean-room:
+    name: clean room, ${{ matrix.name }}
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu 22.04
+            image: ubuntu@sha256:9040fa528ca1bf83869d9572c53fa2047335e980ac5606774b369d3363d97591
+            manager: apt
+          - name: Ubuntu 24.04
+            image: ubuntu@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
+            manager: apt
+          - name: Debian 12
+            image: debian@sha256:bcaa875e17c4f1b71b5713e1ae5ae9ae71d1c4613ddd356fce7a6f5c27b6a82e
+            manager: apt
+          - name: Fedora 43
+            image: fedora@sha256:3a515a26e06ffe17847b46f2f71a45140180ba2e39206d9c83fde648f0767cad
+            manager: dnf
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install with only the declared packages
+        env:
+          IMAGE: ${{ matrix.image }}
+          MANAGER: ${{ matrix.manager }}
+        run: |
+          # core is the install; bootstrap is get.sh, which the unit tests run against a local server.
+          packages="$(./kit.sh deps "--$MANAGER" core bootstrap)"
+          echo "declared for the core install and the one-line installer: $packages"
+          docker run --rm -v "$PWD":/src:ro "$IMAGE" bash /src/scripts/clean-room.sh "$MANAGER" $packages
 
   install:
     needs: checks

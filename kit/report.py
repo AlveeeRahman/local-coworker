@@ -58,7 +58,11 @@ def build(ctx: Context, log_lines: int = 60) -> str:
              f"- kit {__version__}; Hermes pin {pins['hermes-agent']['version']} ({pins['hermes-agent']['commit'][:10]}); "
              f"Tandem pin {pins['tandem.cpp']['commit'][:10]}",
              "- components: " + (", ".join(sorted(state.get("components", {}))) or "none recorded"),
-             "- models: " + (", ".join(sorted(state.get("models", {}))) or "none recorded"), "",
+             "- models: " + (", ".join(sorted(state.get("models", {}))) or "none recorded"),
+             "- installed with: " + (", ".join(
+                 f"{key} {value}" for key, value in (state.get("environment") or {}).items()
+                 if key in ("recorded", "kit", "python", "distro", "driver", "toolkit_cuda") and value)
+                 or "not recorded (installed before this was kept)"), "",
              "```", *probe.summary(hw),
              "Tools    " + ", ".join(f"{name} {version}" for name, version in hw["tools"].items() if version), "```", ""]
     if ctx.hermes_bin.exists():
