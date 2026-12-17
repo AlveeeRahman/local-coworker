@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from . import catalog, cloud, fit, hf, llmfit, probe
-from .util import KitError, human, say, warn
+from .util import KitError, human, say, which
 
 SPEED_ORDER = {"fast": 0, "medium": 1, "slow": 2, "very slow": 3, "-": 4}
 
@@ -79,7 +79,7 @@ MIN_MODEL_BYTES = 1_500_000_000   # smaller .gguf files are adapters and draft h
 
 
 def suggest_from_hf(hw: dict, token: str | None = None, query: str = "", want: int = 8, scan: int = 40,
-                    tandem: bool = True, progress=say) -> list[dict]:
+                    tandem: bool = True, progress=say) -> list[dict]:  # noqa: D401
     """Trending GGUF repositories whose best file fits this machine.
 
     Known publishers come first; repositories whose name says the model was
@@ -156,10 +156,21 @@ def suggestion_label(item: dict) -> str:
             + ("  [" + ", ".join(tags) + "]" if tags else ""))
 
 
+SECTIONS = ["This machine", "Location", "Models", "Cloud keys", "Tools", "Voice", "Review"]
+
+
 def ask(ui, hw: dict, options: dict, token: str | None = None) -> dict:
     """Fill ``options`` by asking. Every question has a default; Enter through all of them works."""
-    ui.info("This machine", "\n".join(probe.summary(hw)))
-    options.setdefault("root", ui.text("root", "Where should it be installed?", options.get("root", "~/coworker")))
+    ui.plan(SECTIONS)
+    ui.section("This machine")
+    ui.info("This machine", "\n".join(probe.summary(hw)) + "\n\nNothing is changed until you confirm the plan "
+            "at the end. The installer never runs sudo.")
+    ui.section("Location")
+    if not options.get("root_fixed"):   # --root on the command line is not asked about again
+        options["root"] = ui.text("root", "Where should it be installed?", options.get("root") or "~/coworker",
+                                  detail="One folder holds everything: the agent, the engine, models, memory and "
+                                         "settings.")
+    ui.section("Models")
 
     # ---- where the model runs
     mode = ui.choose("brain", "Which models should the agent use?", [
@@ -193,17 +204,23 @@ def ask(ui, hw: dict, options: dict, token: str | None = None) -> dict:
                    "been run here; sizes are downloads. You can add or remove models later.")
         options["models"] = picked
         links = list(options.get("model_links") or [])
-        if not suggested:
+        for text in links:
+            hf.parse_link(text)   # a bad link in an answers file stops here, before anything is installed
+        if not suggested and ui.interactive:
             ui.info("Models", "None of the kit's tested models runs well on this machine. "
                               "The next step looks for smaller ones on Hugging Face.")
-        if not picked or ui.confirm("more_models", "Look for other models on Hugging Face?",
-                                    default=not picked or not suggested):
+        # Without a person to choose from the results, a search would only cost time and network.
+        search = ui.interactive or "more_how" in getattr(ui, "values", {})
+        if search and (not picked or ui.confirm("more_models", "Look for other models on Hugging Face?",
+                                                default=not picked or not suggested)):
             ways = [("suggest", "Trending on Hugging Face, filtered to what fits this machine"),
                     ("link", "I have a Hugging Face link")]
-            if llmfit.command():
+            # llmfit may have to be fetched first. A dry run downloads and runs nothing.
+            if llmfit.command() and (which("llmfit") or not options.get("dry_run")):
                 ways.insert(0, ("llmfit", "llmfit: models scored for this hardware (fit, speed, quality)"))
             how = ui.choose("more_how", "How do you want to find one?", ways, default=ways[0][0])
             if how == "llmfit":
+                ui.status("Asking llmfit which models suit this machine ...")
                 try:
                     rows = llmfit.recommend(vision=False)
                 except KitError as error:
@@ -219,7 +236,7 @@ def ask(ui, hw: dict, options: dict, token: str | None = None) -> dict:
                                "repository that fits, and checks tool calls after install.")
             if how == "suggest":
                 try:
-                    found = suggest_from_hf(hw, token, tandem=options["tandem"])
+                    found = suggest_from_hf(hw, token, tandem=options["tandem"], progress=ui.status)
                 except KitError as error:
                     found = []
                     ui.info("Hugging Face", f"Could not get suggestions: {error}")
@@ -242,21 +259,31 @@ def ask(ui, hw: dict, options: dict, token: str | None = None) -> dict:
                 if not ui.interactive:
                     break
         options["model_links"] = links
+        if mode == "local" and not picked and not links:
+            raise KitError(
+                "no model was chosen, so the agent would have nothing to run. None of the kit's tested models "
+                "fits this machine well.\n  See what would fit:   ./kit.sh models llmfit    or    ./kit.sh models "
+                "suggest\n  Then install with:    ./install.sh --answers FILE  (with \"model_links\": [\"user/repo\"])\n"
+                "  Or use cloud models:  choose \"Cloud models only\" and give an API key")
         options["vision"] = ui.confirm("vision", "Let models read images and screenshots?", default=True,
                                        detail="Downloads a projector of about 1 GB for each model that has one. "
                                               "Needed for desktop control.")
 
     # ---- cloud keys
+    ui.section("Cloud keys")
     keys = dict(options.get("keys") or {})
     if mode in ("cloud", "both") or ui.confirm("want_keys", "Add a cloud API key as well?", default=False,
                                                detail="Optional. Useful as a fallback, and for gated downloads."):
         chosen = ui.checklist("providers", "Which keys do you want to add?", [
             (item["id"], f"{item['name']:<44} {item['where']}", item["id"] in keys) for item in cloud.PROVIDERS],
             detail="Keys are stored in the install's .env file, readable only by you. Nothing is sent anywhere now.")
+        keys = {pid: key for pid, key in keys.items() if pid in chosen}
         for pid in chosen:
             item = cloud.provider(pid)
             while True:
-                key = ui.secret(f"key_{pid}", f"{item['name']} key", detail=f"Create one at {item['where']}")
+                key = ui.secret(f"key_{pid}", f"{item['name']} key",
+                                detail=f"Create one at {item['where']}"
+                                       + ("\nLeave empty to keep the key you already entered." if pid in keys else ""))
                 if not key:
                     break
                 problem = cloud.check_key(item, key)
@@ -271,6 +298,7 @@ def ask(ui, hw: dict, options: dict, token: str | None = None) -> dict:
         raise KitError("cloud-only was chosen but no key was given. Run again and add a key, or choose local models.")
 
     # ---- tools
+    ui.section("Tools")
     sighted = bool(options.get("vision")) and (
         any((catalog.by_id(mid) or {}).get("projector") for mid in options.get("models", []))
         or bool(options.get("model_links")))
@@ -286,15 +314,33 @@ def ask(ui, hw: dict, options: dict, token: str | None = None) -> dict:
         ("desktop", "Control this desktop (DeskDive: the agent moves the mouse and types)"
                     + (f"  [unavailable: {desktop_block}]" if desktop_block else ""), False),
         ("voice", "Spoken replies (Qwen3-TTS, a 4 GB download, slower than real time on a CPU)", False),
-        ("listen", "Voice typing: speak instead of typing, with a microphone (local Whisper)", False),
+        ("listen", "Voice typing: speak instead of typing, with a microphone (recognised on this machine)", False),
+        ("traces", "Trace log: record what the agent did in a local file, for debugging (never uploaded)", False),
         ("service", "Start the agent's background service at login", False)],
         detail="Desktop control: a bar appears while the agent works. Move the mouse or press a key to take "
                "control back, press Stop or Escape twice to end it. You can add any of these later with `kit add`.")
     if "desktop" in parts and desktop_block:
-        warn(f"desktop control was left out: {desktop_block}")
+        ui.info("Desktop control", f"Desktop control was left out: {desktop_block}. Add it later with `kit add desktop`.")
         parts.remove("desktop")
-    for name in ("memory", "addons", "browser", "desktop", "voice", "listen", "service"):
+    for name in ("memory", "addons", "browser", "desktop", "voice", "listen", "traces", "service"):
         options[name] = name in parts
+
+    # ---- voice engines
+    ui.section("Voice")
+    from .stages import ASR_ENGINES, TTS_ENGINES
+    gib = 1 << 30
+    roomy = hw.get("ram_bytes", 0) >= 24 * gib
+    if options["voice"]:
+        options["tts"] = ui.choose("tts", "Which voice should speak the replies?", list(TTS_ENGINES.items()),
+                                   default=options.get("tts") or "qwen3-tts",
+                                   detail="Speech runs on the CPU so it never competes with the chat model for the GPU."
+                                          + ("" if roomy else "\nThis machine has little memory: Piper is the safer choice."))
+    if options["listen"]:
+        options["asr"] = ui.choose("asr", "Which model should listen?", list(ASR_ENGINES.items()),
+                                   default=options.get("asr") or "nemotron",
+                                   detail="All of them run locally. Nemotron is English only; pick a Whisper model for "
+                                          "other languages. What you say is tidied and passed through your own word "
+                                          "list (voice-dictionary.txt) before it becomes the message.")
     return options
 
 
@@ -313,8 +359,12 @@ def plan_text(hw: dict, options: dict) -> str:
                                             else "Hermes's own llama.cpp"))
     if options.get("keys"):
         lines.append("Cloud keys       " + ", ".join(sorted(options["keys"])))
-    tools = [name for name in ("memory", "addons", "browser", "desktop", "voice", "listen", "service")
+    tools = [name for name in ("memory", "addons", "browser", "desktop", "voice", "listen", "traces", "service")
              if options.get(name)]
+    if options.get("voice"):
+        lines.append(f"Speaks with      {options.get('tts', 'qwen3-tts')}")
+    if options.get("listen"):
+        lines.append(f"Listens with     {options.get('asr', 'nemotron')}")
     lines.append("Tools            " + (", ".join(tools) or "none"))
     lines.append(f"Downloads        about {human(total)} of models; {human(hw['disk_free_bytes'])} free")
     return "\n".join(lines)

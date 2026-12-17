@@ -42,7 +42,9 @@ verify "$@" && exit 0
 for attempt in 1 2 3; do
   printf 'Hermes pass %d/3\n' "$attempt"
   prompt="Use the engineering-loop skill. The task brief is $run/task.md. The latest failing verification output is $check_log; inspect the relevant lines. Work in the current repository directory. Implement the smallest correction, preserve the acceptance check and existing work, and summarize the result. The enclosing runner reruns verification independently. Work only on this software task; do not commit, push or deploy. For multi-pass work, leave a brief handoff at $run/progress.md and read it on later passes if it exists."
-  timeout -k 15s 10m "$home/bin/coworker" -t file,terminal,browser -z "$prompt" 2>&1 | tee "$run/pass-$attempt.log"
+  # A pass that fails or runs out of time must not end the loop: the verifier decides, not the agent's exit code.
+  timeout -k 15s 10m "$home/bin/coworker" -t file,terminal,browser -z "$prompt" 2>&1 | tee "$run/pass-$attempt.log" \
+    || printf 'Hermes pass %d ended with status %d\n' "$attempt" "$?"
   check_log="$run/check-$attempt.log"
   verify "$@" && exit 0
 done

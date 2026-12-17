@@ -14,7 +14,7 @@ from .util import KitError, Runner, human, say, step, warn
 
 ROOT_NOTE = Path.home() / ".config" / "local-coworker" / "root"
 INSTALL_ORDER = ["hermes", "engine", "keys", "overlay", "addons", "models", "browser", "desktop", "voice",
-                 "listen", "roles", "service"]
+                 "listen", "traces", "roles", "service"]
 
 
 def default_root() -> Path:
@@ -32,14 +32,26 @@ def default_root() -> Path:
 def load_answers(path: str | None) -> dict | None:
     if not path:
         return None
-    text = Path(path).expanduser().read_text(encoding="utf-8")
-    if path.endswith(".toml"):
-        try:
-            import tomllib
-        except ImportError as error:  # Python older than 3.11
-            raise KitError("a TOML answers file needs Python 3.11 or newer; use a .json file instead") from error
-        return tomllib.loads(text)
-    return json.loads(text)
+    file = Path(path).expanduser()
+    try:
+        text = file.read_text(encoding="utf-8")
+        if path.endswith(".toml"):
+            try:
+                import tomllib
+            except ImportError as error:  # Python older than 3.11
+                raise KitError("a TOML answers file needs Python 3.11 or newer; use a .json file instead") from error
+            answers = tomllib.loads(text)
+        else:
+            answers = json.loads(text)
+    except OSError as error:
+        raise KitError(f"cannot read the answers file {file}: {error.strerror or error}") from error
+    except ValueError as error:
+        raise KitError(f"the answers file {file} is not valid {'TOML' if path.endswith('.toml') else 'JSON'}: {error}") from error
+    if not isinstance(answers, dict):
+        raise KitError(f"the answers file {file} must hold one table of answers")
+    if any(str(key).startswith("key_") for key in answers) and file.stat().st_mode & 0o077:
+        warn(f"{file} holds API keys and other users on this machine can read it. Run: chmod 600 {file}")
+    return answers
 
 
 def make_context(args, *, root: Path | None = None, answers: dict | None = None) -> Context:
@@ -49,13 +61,17 @@ def make_context(args, *, root: Path | None = None, answers: dict | None = None)
     mode = getattr(args, "ui", "auto")
     if getattr(args, "yes", False):
         mode, answers = "none", answers or {}
-    interface = ui_mod.pick(mode, answers)
+    interface = ui_mod.Lazy(mode, answers)
     options = {"models_from": getattr(args, "models_from", None), "engine_binary": getattr(args, "engine_binary", None),
                "deskdive_binary": getattr(args, "deskdive_binary", None),
                "tandem_source": getattr(args, "tandem_source", None),
                "deskdive_source": getattr(args, "deskdive_source", None),
                "voice_weights": getattr(args, "voice_weights", None),
+               "tts": getattr(args, "tts", None), "asr": getattr(args, "asr", None),
+               "force_links": getattr(args, "force_links", False), "rebuild": getattr(args, "rebuild", False),
+               "browser_path": getattr(args, "browser", None), "dry_run": dry,
                "tandem": not getattr(args, "no_tandem", False), "links": not getattr(args, "no_links", False)}
+    stages.check_root(root)
     return Context(root=root, runner=runner, ui=interface, hw=probe.scan(root), options=options)
 
 
@@ -63,48 +79,75 @@ def make_context(args, *, root: Path | None = None, answers: dict | None = None)
 def cmd_install(args) -> int:
     answers = load_answers(args.answers)
     hw = probe.scan(Path(args.root).expanduser() if args.root else None)
-    if hw["os"] != "Linux" or hw["arch"] not in ("x86_64", "aarch64"):
-        raise KitError(f"this kit installs on Linux x86_64 or aarch64; this is {hw['os']} {hw['arch']}.")
+    if hw["os"] != "Linux" or hw["arch"] != "x86_64":
+        raise KitError(f"Local Coworker installs on Linux x86_64 today; this is {hw['os']} {hw['arch']}. "
+                       "Other platforms need testers: see CONTRIBUTING.md.")
     mode = "none" if args.yes else args.ui
-    interface = ui_mod.pick(mode, answers if answers is not None else ({} if args.yes else None))
-    options = {"root": args.root or (answers or {}).get("root") or "~/coworker",
+    interface = ui_mod.Remembering(ui_mod.pick(mode, answers if answers is not None else ({} if args.yes else None)))
+    options = {"root": args.root or (answers or {}).get("root") or "~/coworker", "root_fixed": bool(args.root),
+               "dry_run": args.dry_run, "force_links": args.force_links, "rebuild": args.rebuild,
+               "browser_path": args.browser,
                "models_from": args.models_from, "engine_binary": args.engine_binary,
                "deskdive_binary": args.deskdive_binary, "tandem_source": args.tandem_source,
                "deskdive_source": args.deskdive_source, "voice_weights": args.voice_weights,
+               "tts": args.tts, "asr": args.asr,
                "tandem": not args.no_tandem, "links": not args.no_links}
     if args.engine_binary:
         options["tandem"] = True
     token = os.environ.get("HF_TOKEN")
     try:
-        options = wizard.ask(interface, hw, options, token)
+        while True:
+            options = wizard.ask(interface, hw, options, token)
+            root = Path(options["root"]).expanduser().resolve()
+            stages.check_root(root)
+            for key in ("voice_clip", "voice_words", "default_model", "cloud_default"):
+                if answers and key in answers:
+                    options[key] = answers[key]
+            # A wrong default model is caught now, not after an hour of downloads.
+            chosen = list(options.get("models") or [])
+            wanted = options.get("default_model")
+            if wanted and wanted not in chosen and not options.get("model_links"):
+                raise KitError(f"default_model '{wanted}' is not one of the chosen models: " + (", ".join(chosen) or "none"))
+            plan = wizard.plan_text(hw, dict(options, root=str(root)))
+            interface.section("Review")
+            interface.last.pop("go", None)   # the review always starts on Install, whatever was chosen last time
+            choice = interface.choose("go", "Ready to install?", [
+                ("install", "Install with these choices" + (" (dry run: nothing is changed)" if args.dry_run else "")),
+                ("change", "Change something: go through the questions again, starting from these answers"),
+                ("cancel", "Cancel and change nothing")], default="install", detail=plan)
+            if choice == "install":
+                break
+            if choice == "cancel":
+                raise ui_mod.Cancelled("cancelled")
     except ui_mod.Cancelled:
+        interface.close()
         say("Cancelled. Nothing was changed.")
         return 130
-    for key in ("voice_clip", "voice_words", "default_model", "cloud_default"):
-        if answers and key in answers:
-            options[key] = answers[key]
-    root = Path(options["root"]).expanduser().resolve()
-    plan = wizard.plan_text(hw, dict(options, root=str(root)))
-    if interface.interactive:
-        if not interface.confirm("go", "Install with these choices?", default=True, detail=plan):
-            say("Cancelled. Nothing was changed.")
-            return 130
-    else:
-        say("\n" + plan)
+    finally:
+        interface.close()   # give the terminal back before any stage prints
+    say("\n" + plan)
     runner = Runner(dry_run=args.dry_run, log=None if args.dry_run else root / "logs" / "kit.log")
     ctx = Context(root=root, runner=runner, ui=interface, hw=probe.scan(root), options=options)
-    if options.get("engine_binary") is None and not options["tandem"]:
-        ctx.options["tandem"] = False
     order = [name for name in INSTALL_ORDER if _wanted(name, options)]
+    if not args.dry_run:
+        # Remembered from the start, so `kit doctor` finds this folder even if the install stops half way.
+        ROOT_NOTE.parent.mkdir(parents=True, exist_ok=True)
+        ROOT_NOTE.write_text(str(root) + "\n", encoding="utf-8")
+        runner.note(f"install started: {', '.join(order)}")
     if args.dry_run:
         say("\nDry run: these stages would run, in this order: " + ", ".join(order))
-    for name in order:
-        stages.STAGES[name](ctx)
+    for index, name in enumerate(order, 1):
+        say(f"\n[{index}/{len(order)}] {name}")
+        try:
+            stages.STAGES[name](ctx)
+        except KitError as error:
+            runner.note(f"stage {name} failed: {error}")
+            raise KitError(f"{error}\n\nThe install stopped at stage '{name}' ({index} of {len(order)}). Fix the "
+                           "problem and run the same install command again: finished work is detected and "
+                           f"skipped. The log is {root / 'logs' / 'kit.log'}") from error
     if args.dry_run:
         say("\nDry run finished. Nothing was changed.")
         return 0
-    ROOT_NOTE.parent.mkdir(parents=True, exist_ok=True)
-    ROOT_NOTE.write_text(str(root) + "\n", encoding="utf-8")
     step("Checking the install")
     code = doctor.report(doctor.run(ctx, live=False))
     say(f"\nStart the agent with:  coworker        (or {root / 'bin' / 'coworker'})\n"
@@ -142,6 +185,7 @@ def cmd_add(args) -> int:
             ctx.options["models"] = [item for item in extra if catalog.by_id(item)]
             ctx.options["model_links"] = [item for item in extra if not catalog.by_id(item)]
         ctx.options["vision"] = not args.no_vision
+        ctx.ui.close()
         stages.stage_models(ctx)
         stages.stage_roles(ctx)
     elif what == "key":
@@ -155,6 +199,7 @@ def cmd_add(args) -> int:
             if key:
                 keys[pid] = key
         ctx.options["keys"] = keys
+        ctx.ui.close()
         stages.stage_keys(ctx)
     elif what in stages.STAGES:
         if what == "service":
@@ -181,6 +226,11 @@ def cmd_remove(args) -> int:
                 raise KitError(f"'{model_id}' was not installed by the kit. `kit list` shows what was.")
             for path in record["files"]:
                 target = ctx.models_dir / path.rsplit("/", 1)[-1]
+                shared = [other for other, entry in (state.get("models") or {}).items()
+                          if path.rsplit("/", 1)[-1] in [item.rsplit("/", 1)[-1] for item in entry["files"]]]
+                if shared:
+                    say(f"  keeping {target.name}: {', '.join(shared)} uses it too")
+                    continue
                 say(f"  removing {target}")
                 if not ctx.runner.dry_run and (target.exists() or target.is_symlink()):
                     target.unlink()
@@ -190,6 +240,14 @@ def cmd_remove(args) -> int:
                     projector.unlink()
         ctx.save_state(state)
         stages.stage_profiles(ctx)
+        # The default, the worker routes and the reasoning levels may all have named the removed model.
+        ctx.merge_config({"remove": [f"agent.reasoning_overrides.{model_id}" for model_id in extra]})
+        if state.get("models"):
+            ctx.options.pop("default_model", None)
+            stages.stage_roles(ctx)
+        else:
+            ctx.merge_config({"set": {"model": {"default": ""}}, "remove": ["delegation.backends.model_map"]})
+            say("  no local model is left. Add one with `kit add model`, or pick a cloud model with `coworker model`.")
         return 0
     servers = {"browser": "playwright", "desktop": "deskdive"}
     if what in servers:
@@ -386,11 +444,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"local-coworker {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    def common(p, install=False):
+    def common(p):
         p.add_argument("--root", help="install folder (default: ~/coworker, or the last one installed)")
         p.add_argument("--dry-run", action="store_true", help="print what would be done and change nothing")
-        p.add_argument("--ui", choices=["auto", "dialog", "plain", "none"], default="auto",
-                       help="how to ask questions (default: boxes when whiptail is installed)")
+        p.add_argument("--ui", choices=["auto", "tui", "dialog", "plain", "none"], default="auto",
+                       help="how to ask questions (default: full screen on a terminal, else boxes, else prompts)")
         p.add_argument("--yes", action="store_true", help="ask nothing and take every default")
         p.add_argument("--models-from", metavar="DIR", help="link model files already under DIR instead of downloading")
         p.add_argument("--engine-binary", metavar="PATH", help="use this llama-server instead of building Tandem")
@@ -400,7 +458,14 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--voice-weights", metavar="DIR", help="an existing Qwen3-TTS model folder to link")
         p.add_argument("--no-tandem", action="store_true", help="keep Hermes's own engine")
         p.add_argument("--no-links", action="store_true", help="do not create commands in ~/.local/bin")
+        p.add_argument("--force-links", action="store_true",
+                       help="point the ~/.local/bin commands here even if they belong to another install")
+        p.add_argument("--rebuild", action="store_true", help="build the engine again even if it is already built")
+        p.add_argument("--browser", metavar="PATH", help="the browser Playwright should drive, instead of testing for one")
         p.add_argument("--no-vision", action="store_true", help="skip image projectors")
+        p.add_argument("--tts", help="speech engine for `add voice`: qwen3-tts (default), piper, kittentts")
+        p.add_argument("--asr", help="recogniser for `add listen`: nemotron (default), whisper-base, whisper-small, "
+                                     "whisper-medium, whisper-large-v3-turbo")
 
     p = sub.add_parser("install", help="ask a few questions and install")
     common(p)
@@ -448,6 +513,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    # A full-screen interface left open would swallow the error message, so close it on any exit.
+    import atexit
+    import curses
+
+    def _restore():
+        try:
+            if not curses.isendwin():
+                curses.endwin()
+        except curses.error:
+            pass
+
+    atexit.register(_restore)
     try:
         return args.func(args) or 0
     except ui_mod.Cancelled:
@@ -459,3 +536,19 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         print("\nInterrupted. Run the same command again to continue: finished steps are skipped.", file=sys.stderr)
         return 130
+    except BrokenPipeError:
+        # The reader went away (`kit list | head`). Exit quietly instead of printing a traceback.
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except OSError:
+            pass
+        return 141
+    except Exception as error:  # noqa: BLE001 - a traceback is not an answer; say what happened and where to look
+        if os.environ.get("KIT_DEBUG"):
+            raise
+        root = getattr(args, "root", None) or str(default_root())
+        print(f"\nerror: unexpected failure ({type(error).__name__}: {error}).\n"
+              f"This is a bug in the installer. Please report it with the last lines of "
+              f"{Path(root).expanduser() / 'logs' / 'kit.log'}.\nRun again with KIT_DEBUG=1 for the full trace.",
+              file=sys.stderr)
+        return 2

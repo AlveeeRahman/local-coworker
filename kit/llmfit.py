@@ -12,19 +12,22 @@ mixture-of-experts model can run better here than llmfit predicts.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 
-from .util import KitError, which
+from .util import KitError, safe_text, which
 
 FIT_TEXT = {"perfect": "fits with room to spare", "good": "fits", "marginal": "tight fit", "too_tight": "does not fit"}
 USE_CASES = ("general", "coding", "reasoning", "chat", "multimodal")
 
 
 def command() -> list[str] | None:
+    """An installed llmfit, else a pinned release run through uvx. Never an unpinned fetch."""
     if which("llmfit"):
         return ["llmfit"]
     if which("uvx"):
-        return ["uvx", "llmfit"]
+        from .util import pins
+        return ["uvx", pins()["llmfit"]["pypi"]]
     return None
 
 
@@ -76,20 +79,29 @@ def pick(data: dict, limit: int = 12) -> list[dict]:
             continue
         seen.add(repo)
         caps = [_code(cap) for cap in (model.get("capability_ids") or model.get("capabilities") or [])]
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+            continue   # not a repository name: llmfit's data is not ours to trust
         rows.append({
-            "repo": repo, "base": name, "params": str(model.get("parameter_count") or ""),
-            "quant": str(model.get("best_quant") or ""), "fit": _code(model.get("fit_level")),
+            "repo": repo, "base": safe_text(name, 120), "params": safe_text(model.get("parameter_count") or "", 12),
+            "quant": safe_text(model.get("best_quant") or "", 16), "fit": _code(model.get("fit_level")),
             "mode": _code(model.get("run_mode")), "tps": model.get("estimated_tps"),
             "context": model.get("usable_context") or model.get("context_length"),
             "moe": bool(model.get("is_moe")), "vision": "vision" in caps,
-            "license": str(model.get("license") or ""), "score": model.get("score") or 0,
+            "license": safe_text(model.get("license") or "", 40), "score": model.get("score") or 0,
             "disk_gb": model.get("disk_size_gb")})
-    rows.sort(key=lambda row: -float(row["score"] or 0))
+    def score(row) -> float:
+        try:
+            return float(row["score"])
+        except (TypeError, ValueError):
+            return 0.0
+
+    rows.sort(key=lambda row: -score(row))
     return rows[:limit]
 
 
 def label(row: dict) -> str:
-    speed = f"{row['tps']:.0f} tok/s est." if isinstance(row["tps"], (int, float)) else ""
+    speed = f"{row['tps']:.0f} tok/s est." if isinstance(row["tps"], (int, float)) and not isinstance(
+        row["tps"], bool) else ""
     tags = [tag for tag in ("reads images" if row["vision"] else "", row["license"]) if tag]
     return (f"{row['repo'][:50]:<50} {row['params']:>6} {row['quant'][:8]:<8} "
             f"{FIT_TEXT.get(row['fit'], row['fit']):<24} {speed:<14}" + ("[" + ", ".join(tags) + "]" if tags else ""))

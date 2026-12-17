@@ -58,6 +58,19 @@ class Answers:
     def __init__(self, values: dict | None = None):
         self.values = values or {}
 
+    # The step list and busy line only exist on screen. Every front end accepts the calls.
+    def plan(self, names):
+        pass
+
+    def section(self, name):
+        pass
+
+    def status(self, text):
+        print(text, flush=True)
+
+    def close(self):
+        pass
+
     def _get(self, key, default):
         return self.values.get(key, default)
 
@@ -65,10 +78,16 @@ class Answers:
         print(f"\n{title}\n{text}", flush=True)
 
     def confirm(self, key, question, default=True, detail=""):
-        return bool(self._get(key, default))
+        value = self._get(key, default)
+        if not isinstance(value, bool):
+            raise KitError(f"the answer for '{key}' must be true or false, not {value!r}")
+        return value
 
     def text(self, key, question, default="", detail=""):
-        return str(self._get(key, default))
+        value = self._get(key, default)
+        if not isinstance(value, str):
+            raise KitError(f"the answer for '{key}' must be text, not {value!r}")
+        return value
 
     def secret(self, key, question, detail=""):
         return str(self._get(key, ""))
@@ -84,6 +103,8 @@ class Answers:
         value = self._get(key, None)
         if value is None:
             return [tag for tag, _, on in options if on]
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise KitError(f"the answer for '{key}' must be a list of names, for example [\"a\", \"b\"]")
         known = [tag for tag, _, _ in options]
         unknown = [tag for tag in value if tag not in known]
         if unknown:
@@ -112,6 +133,20 @@ class Plain:
     def _show(self, text: str) -> None:
         self.tty.write(text + "\n")
         self.tty.flush()
+
+    def plan(self, names):
+        self._sections = list(names)
+
+    def section(self, name):
+        names = getattr(self, "_sections", [])
+        if name in names and not isinstance(self, Dialog):
+            self._show(f"\n== {names.index(name) + 1}/{len(names)}  {name} ==")
+
+    def status(self, text):
+        self._show(text)
+
+    def close(self):
+        pass
 
     def info(self, title, text):
         self._show(f"\n{title}\n{'-' * len(title)}\n{text}")
@@ -244,11 +279,18 @@ class Dialog(Plain):
         if default:
             args = ["--default-item", default, *args]
         for tag, label in options:
-            args += [tag, label[: self.WIDTH - 10]]
+            args += [tag, self._label(label, self.WIDTH - 10)]
         code, value = self._box(args)
         if code != 0:
             raise Cancelled("cancelled")
         return value
+
+    @staticmethod
+    def _label(text: str, room: int) -> str:
+        """A label whiptail cannot mistake for one of its own options."""
+        from .util import safe_text
+        text = safe_text(text, room)
+        return " " + text if text.startswith("-") else text
 
     def checklist(self, key, question, options, detail=""):
         body = f"{question}\n\n{detail}" if detail else question
@@ -256,7 +298,7 @@ class Dialog(Plain):
         args = ["--notags", "--separate-output", "--checklist", body,
                 str(self._height(body, 8 + rows)), str(self.WIDTH), str(rows)]
         for tag, label, on in options:
-            args += [tag, label[: self.WIDTH - 12], "ON" if on else "OFF"]
+            args += [tag, self._label(label, self.WIDTH - 12), "ON" if on else "OFF"]
         code, value = self._box(args)
         if code != 0:
             raise Cancelled("cancelled")
@@ -264,11 +306,20 @@ class Dialog(Plain):
 
 
 def pick(mode: str = "auto", answers: dict | None = None):
-    """``mode``: auto, dialog, plain or none."""
-    if mode == "none" or answers is not None and mode == "auto" and not sys.stdout.isatty():
-        return Answers(answers)
+    """``mode``: auto, tui, dialog, plain or none.
+
+    auto: the full-screen interface on a real terminal, then whiptail boxes,
+    then plain prompts, then no questions at all.
+    """
     if mode == "none" or (answers is not None and mode == "auto"):
         return Answers(answers)
+    if mode in ("auto", "tui") and os.environ.get("TERM", "dumb") != "dumb":
+        try:
+            from .tui import Tui
+            return Tui()
+        except Exception as error:  # noqa: BLE001 - whatever curses cannot do here, fall back to boxes or prompts
+            if mode == "tui":
+                raise KitError(f"the full-screen interface is not available: {error}") from error
     if mode in ("auto", "dialog") and which("whiptail") and os.environ.get("TERM", "dumb") != "dumb":
         try:
             return Dialog()
@@ -281,3 +332,70 @@ def pick(mode: str = "auto", answers: dict | None = None):
         if mode == "plain":
             raise
         return Answers(answers or {})
+
+
+class Remembering:
+    """Wraps a front end so that going through the questions again starts from the last answers.
+
+    Secrets are never remembered here; the caller keeps the keys it was given.
+    """
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.last: dict = {}
+
+    @property
+    def interactive(self):
+        return self.inner.interactive
+
+    def confirm(self, key, question, default=True, detail=""):
+        self.last[key] = self.inner.confirm(key, question, self.last.get(key, default), detail)
+        return self.last[key]
+
+    def text(self, key, question, default="", detail=""):
+        self.last[key] = self.inner.text(key, question, self.last.get(key) or default, detail)
+        return self.last[key]
+
+    def choose(self, key, question, options, default=None, detail=""):
+        self.last[key] = self.inner.choose(key, question, options, self.last.get(key, default), detail)
+        return self.last[key]
+
+    def checklist(self, key, question, options, detail=""):
+        if key in self.last:
+            options = [(tag, label, tag in self.last[key]) for tag, label, _ in options]
+        self.last[key] = self.inner.checklist(key, question, options, detail)
+        return self.last[key]
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+
+class Lazy:
+    """A front end that is only started when the first question is asked.
+
+    Commands such as ``kit list`` never ask anything, and must not take over the screen.
+    """
+
+    def __init__(self, mode: str = "auto", answers: dict | None = None):
+        self._mode, self._answers, self._real = mode, answers, None
+        self.interactive = mode != "none" and answers is None and _tty_available()
+
+    def _start(self):
+        if self._real is None:
+            self._real = pick(self._mode, self._answers)
+        return self._real
+
+    def close(self):
+        if self._real is not None:
+            self._real.close()
+
+    def __getattr__(self, name):
+        return getattr(self._start(), name)
+
+
+def _tty_available() -> bool:
+    try:
+        os.close(os.open("/dev/tty", os.O_RDWR))
+        return True
+    except OSError:
+        return False

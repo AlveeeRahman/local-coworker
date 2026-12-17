@@ -36,12 +36,15 @@ A profile is used only on a machine whose GPU name, VRAM, RAM (rounded to 8 GiB)
 
 - Python standard library only in `kit/`. The installer must run before anything is installed.
 - Every stage must be safe to run twice, and must do nothing under `--dry-run` except print.
-- Never run `sudo`. Say what to install and let the person do it.
-- Nothing in the repository may contain a real home path, a key, or a machine name. The tests check.
+- Never run `sudo`, not even to test for it. Say what to install and let the person do it.
+- Anything from the network is data: validate it where it enters, and pass text through `safe_text` before printing it.
+- Anything downloaded is pinned in `pins.json` or `locks/` (commit, hash-locked version, or checksum).
+- Nothing in the repository may contain a real home path, a key, or a machine name. The tests check for absolute home paths and key-shaped strings in every file, and for the name of the user and machine running them.
 - A number in the README or a profile needs a measurement behind it. Say what was not tested.
 
 ```bash
-python3 -m unittest discover -s tests        # 31 tests, a second or less
+python3 -m unittest discover -s tests        # under a second
+python3 tests/drive_tui.py                   # the full-screen interface, through a pseudo-terminal
 ./install.sh --yes --dry-run --root /tmp/coworker-test
 ```
 

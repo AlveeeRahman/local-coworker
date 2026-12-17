@@ -40,6 +40,8 @@ def check_key(item: dict, key: str) -> str | None:
         return "empty"
     if any(ch.isspace() for ch in key):
         return "contains a space or line break"
+    if re.search(r"replace|your[-_ ]?key|example|xxxx|<.*>", key, re.I):
+        return "is a placeholder, not a key"
     if len(key) < 12:
         return "too short to be a key"
     if item["prefix"] and not key.startswith(item["prefix"]):

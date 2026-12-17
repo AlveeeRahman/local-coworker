@@ -69,7 +69,8 @@ def run(ctx: Context, live: bool = False) -> list[tuple[str, str, str, str]]:
     if binary:
         exists = Path(binary).is_file()
         add(PASS if exists else FAIL, "engine binary exists", binary, "" if exists else "run: kit add engine")
-        running = output(["pgrep", "-a", "-x", "llama-server"])
+        # Only this user's server: on a shared machine a colleague's is none of our business.
+        running = output(["pgrep", "-u", str(os.getuid()), "-a", "-x", "llama-server"])
         if running:
             same = any(binary in line for line in running.splitlines())
             add(PASS if same else FAIL, "the running model server is that engine",
@@ -165,7 +166,16 @@ def run(ctx: Context, live: bool = False) -> list[tuple[str, str, str, str]]:
     else:
         add(SKIP, "spoken replies", "not installed")
     stt = config.get("stt") or {}
-    if "listen" in components:
+    if "listen" in components and stt.get("provider") == "nemotron":
+        python = root / "tools/asr/venv/bin/python"
+        model = root / "models/speech/nemotron-asr"
+        wanted = [item["path"] for item in ctx.pins["nemotron-asr"]["files"]]
+        missing = [name for name in wanted if not (model / name).exists()]
+        ok = python.exists() and not missing and (root / "bin/nemo-asr.py").exists()
+        add(PASS if ok and stt.get("enabled") else FAIL, "voice typing installed",
+            "Nemotron recogniser" if ok else ("missing: " + ", ".join(missing[:3]) if missing else "runtime missing"),
+            "" if ok else "run: kit add listen")
+    elif "listen" in components:
         code = "import faster_whisper"
         ok = subprocess.run([str(ctx.hermes_python()), "-c", code], capture_output=True).returncode == 0
         add(PASS if ok and stt.get("enabled") else FAIL, "voice typing installed",
@@ -190,10 +200,13 @@ def run(ctx: Context, live: bool = False) -> list[tuple[str, str, str, str]]:
             "run: kit add overlay" if fixed else "")
     # --- live
     if live:
-        done = subprocess.run([str(ctx.hermes_bin), "-z", "Reply with the single word READY. No tools."],
-                              capture_output=True, text=True, timeout=900, env=dict(os.environ, **ctx.env()))
-        ok = "READY" in done.stdout
-        add(PASS if ok else FAIL, "the default model answers", done.stdout.strip()[-60:] or done.stderr.strip()[-120:],
+        try:
+            done = subprocess.run([str(ctx.hermes_bin), "-z", "Reply with the single word READY. No tools."],
+                                  capture_output=True, text=True, timeout=900, env=dict(os.environ, **ctx.env()))
+            ok, detail = "READY" in done.stdout, done.stdout.strip()[-60:] or done.stderr.strip()[-120:]
+        except subprocess.TimeoutExpired:
+            ok, detail = False, "no answer in 15 minutes"
+        add(PASS if ok else FAIL, "the default model answers", detail,
             "" if ok else "run: coworker gateway restart --detach   and look at logs/llama-server.log")
     else:
         add(SKIP, "the default model answers", "run with --live to load the model and ask it")

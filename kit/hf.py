@@ -6,12 +6,13 @@ import re
 import urllib.parse
 from dataclasses import dataclass, field
 
-from .util import KitError, http_json
+from .util import _UNSAFE, KitError, http_json, safe_text
 
 HF = "https://huggingface.co"
 _HOSTS = ("huggingface.co", "www.huggingface.co", "hf.co")
 _QUANT = re.compile(
     r"(?i)(?:^|[-._/])((?:UD-)?(?:I?Q[0-9]+(?:_[0-9A-Z]+)*|F16|F32|BF16|FP16|FP8)(?:[-_](?:XL|XXS|XS|S|M|L))?)(?=[-._/]|$)")
+_NAME = re.compile(r"[A-Za-z0-9][\w.-]{0,95}")
 _SHARD = re.compile(r"^(?P<stem>.+)-(?P<index>\d{5})-of-(?P<count>\d{5})\.gguf$")
 # Preference when the user names no quantisation: quality first among sizes that fit.
 QUANT_RANK = ["Q8_0", "Q6_K", "Q5_K_M", "Q5_K_S", "Q4_K_M", "IQ4_XS", "Q4_K_S", "Q4_0", "Q3_K_M", "IQ3_M",
@@ -66,16 +67,22 @@ def parse_link(text: str) -> Link:
     quant = ""
     if ":" in name:
         name, quant = name.split(":", 1)
-    if not re.fullmatch(r"[\w.-]+", owner) or not re.fullmatch(r"[\w.-]+", name):
-        raise KitError(f"'{owner}/{name}' is not a valid repository name")
+    if not _NAME.fullmatch(owner) or not _NAME.fullmatch(name) or ".." in (owner, name):
+        raise KitError(f"'{safe_text(owner)}/{safe_text(name)}' is not a valid repository name")
+    if quant and not re.fullmatch(r"[\w.-]{1,40}", quant):
+        raise KitError(f"'{safe_text(quant)}' is not a quantisation name")
     link = Link(repo=f"{owner}/{name}", quant=quant.upper())
     rest = parts[2:]
     if rest:
         if rest[0] not in ("blob", "resolve", "tree") or len(rest) < 2:
             raise KitError(f"cannot tell which file '{text.strip()}' means. "
                            "Paste the repository link, or the link of one .gguf file.")
-        link.revision = rest[1]
-        link.path = "/".join(rest[2:])
+        # A pull request's files live at refs/pr/<n>, which is three path parts, not one.
+        parts_in_revision = 3 if rest[1] == "refs" and len(rest) >= 4 else 1
+        link.revision = "/".join(rest[1:1 + parts_in_revision])
+        link.path = "/".join(rest[1 + parts_in_revision:])
+        if _UNSAFE.search(link.revision + link.path):
+            raise KitError("that link contains control characters")
     return link
 
 
@@ -85,14 +92,42 @@ def quant_of(path: str) -> str:
 
 
 def repo_tree(repo: str, revision: str = "main", token: str | None = None) -> list[dict]:
-    """Every file in the repository with its size."""
+    """Every file in the repository with its size and, for large files, its SHA-256.
+
+    The listing is someone else's data. A row that is malformed, or whose path
+    holds control characters or tries to leave the folder, is dropped here so
+    nothing downstream has to distrust a path again.
+    """
     url = f"{HF}/api/models/{repo}/tree/{urllib.parse.quote(revision, safe='')}?recursive=true"
     listing = http_json(url, token)
     if not isinstance(listing, list):
         raise KitError(f"unexpected answer listing {repo}")
-    return [{"path": item["path"], "bytes": int(item.get("size") or 0),
-             "sha256": (item.get("lfs") or {}).get("oid", "")}
-            for item in listing if item.get("type") == "file"]
+    files = []
+    for item in listing:
+        if not isinstance(item, dict) or item.get("type") != "file":
+            continue
+        path, size = item.get("path"), item.get("size")
+        if not isinstance(path, str) or not path or len(path) > 512 or _UNSAFE.search(path):
+            continue
+        if path.startswith("/") or ".." in path.split("/"):
+            continue
+        if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+            continue
+        oid = (item.get("lfs") or {}).get("oid", "") if isinstance(item.get("lfs"), dict) else ""
+        files.append({"path": path, "bytes": size,
+                      "sha256": oid if isinstance(oid, str) and re.fullmatch(r"[0-9a-f]{64}", oid) else ""})
+    return files
+
+
+def resolve_revision(repo: str, revision: str, token: str | None = None) -> str:
+    """The commit a branch name points at now, so one install reads one consistent set of files."""
+    if re.fullmatch(r"[0-9a-f]{40}", revision):
+        return revision
+    info = http_json(f"{HF}/api/models/{repo}/revision/{urllib.parse.quote(revision, safe='')}", token)
+    sha = info.get("sha") if isinstance(info, dict) else None
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise KitError(f"could not resolve {safe_text(revision)} of {repo} to a commit")
+    return sha
 
 
 def is_projector(path: str) -> bool:
@@ -171,7 +206,12 @@ def search(query: str = "", limit: int = 20, sort: str = "trendingScore", token:
     else:
         params["pipeline_tag"] = "text-generation"
     hits = http_json(f"{HF}/api/models?{urllib.parse.urlencode(params)}", token)
-    return [{"repo": hit.get("id") or hit.get("modelId"), "downloads": hit.get("downloads", 0),
-             "likes": hit.get("likes", 0), "gated": bool(hit.get("gated")),
-             "pipeline": hit.get("pipeline_tag", "")}
-            for hit in hits if hit.get("id") or hit.get("modelId")]
+    found = []
+    for hit in hits if isinstance(hits, list) else []:
+        repo = hit.get("id") or hit.get("modelId") if isinstance(hit, dict) else None
+        if not isinstance(repo, str) or not re.fullmatch(rf"{_NAME.pattern}/{_NAME.pattern}", repo):
+            continue
+        downloads = hit.get("downloads", 0)
+        found.append({"repo": repo, "downloads": downloads if isinstance(downloads, int) else 0,
+                      "gated": bool(hit.get("gated"))})
+    return found

@@ -5,29 +5,223 @@
     "version": "1.0.4",
     "installer_url": "https://raw.githubusercontent.com/NousResearch/hermes-agent/3158e0779add50282a6fa69e16e4eb2a26a9a623/scripts/install.sh",
     "installer_sha256": "834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39",
-    "patches": ["0001-local-engine-and-launch-profiles.patch"]
+    "patches": [
+      "0001-local-engine-and-launch-profiles.patch"
+    ]
   },
   "tandem.cpp": {
     "repo": "https://github.com/ewhacc/tandem.cpp.git",
     "commit": "8a4d3518991f087e087a18d7a988af05f3be41bc",
     "version": "v0.7.2",
     "engine_tag": "b13042",
-    "patches": ["0002-scaled-expert-chunk-skip.patch"],
-    "patches_cuda_before_13": ["0001-cuda12-copy-fallback.patch"],
-    "cmake": ["-DCMAKE_BUILD_TYPE=Release", "-DGGML_CUDA=ON", "-DBUILD_SHARED_LIBS=ON", "-DGGML_BACKEND_DL=OFF", "-DLLAMA_CURL=OFF"]
+    "patches": [
+      "0002-scaled-expert-chunk-skip.patch"
+    ],
+    "patches_cuda_before_13": [
+      "0001-cuda12-copy-fallback.patch"
+    ],
+    "cmake": [
+      "-DCMAKE_BUILD_TYPE=Release",
+      "-DGGML_CUDA=ON",
+      "-DBUILD_SHARED_LIBS=ON",
+      "-DGGML_BACKEND_DL=OFF",
+      "-DLLAMA_CURL=OFF"
+    ]
   },
   "deskdive": {
     "repo": "https://github.com/lymvista/DeskDive.git",
     "commit": "d9821f97df0e28b7ef536a6d50e970fca7399726",
     "version": "0.2.0",
     "min_cargo": "1.89",
-    "patches": ["0001-mcp-hud-handoff.patch", "0002-model-timeout-env.patch", "0003-mcp-host-session.patch"]
+    "patches": [
+      "0001-mcp-hud-handoff.patch",
+      "0002-model-timeout-env.patch",
+      "0003-mcp-host-session.patch"
+    ]
   },
-  "playwright-mcp": {"npm": "@playwright/mcp", "version": "0.0.87"},
-  "ponytail": {"repo": "https://github.com/DietrichGebert/ponytail.git", "commit": "4b36f09c2754e7663f93afe1ee8b79b684e59356", "version": "v5.4.0"},
-  "superpowers": {"repo": "https://github.com/obra/superpowers.git", "tag": "v7.1.0", "commit": "522986dabe61efd8bee711a6ffe30df679cf6195"},
-  "humanizer": {"repo": "https://github.com/blader/humanizer.git", "tag": "v5.0.0", "commit": "a7d8ee075f06e624024beac0d4485b179a5e16ab"},
-  "caveman": {"repo": "https://github.com/JuliusBrussee/caveman.git", "tag": "v5.1.0", "commit": "35c0b3066f039a5e49f07faec2585270da15e37f"},
-  "hermes-plugins": ["advanced-delegation", "obsidian"],
-  "qwen-tts": {"pypi": "qwen-tts==0.1.1", "python": "3.12", "extra": ["torch==2.15.0", "transformers==4.57.3", "soundfile==0.14.0"], "weights": "Qwen/Qwen3-TTS-12Hz-1.7B-Base"}
+  "playwright-mcp": {
+    "npm": "@playwright/mcp",
+    "version": "0.0.87",
+    "lock": "locks/playwright-mcp"
+  },
+  "ponytail": {
+    "repo": "https://github.com/DietrichGebert/ponytail.git",
+    "commit": "4b36f09c2754e7663f93afe1ee8b79b684e59356",
+    "version": "v5.4.0"
+  },
+  "superpowers": {
+    "repo": "https://github.com/obra/superpowers.git",
+    "tag": "v7.1.0",
+    "commit": "522986dabe61efd8bee711a6ffe30df679cf6195"
+  },
+  "humanizer": {
+    "repo": "https://github.com/blader/humanizer.git",
+    "tag": "v5.0.0",
+    "commit": "a7d8ee075f06e624024beac0d4485b179a5e16ab"
+  },
+  "caveman": {
+    "repo": "https://github.com/JuliusBrussee/caveman.git",
+    "tag": "v5.1.0",
+    "commit": "35c0b3066f039a5e49f07faec2585270da15e37f"
+  },
+  "hermes-plugins": {
+    "advanced-delegation": "a2cd37a61a887b9f82125be046bb7e096e349610",
+    "obsidian": "a53f5910cd68e7bad88ea52f2f4eb95b9aa40800"
+  },
+  "qwen-tts": {
+    "pypi": "qwen-tts==0.1.1",
+    "python": "3.12",
+    "extra": [
+      "torch==2.15.0",
+      "transformers==4.57.3",
+      "soundfile==0.14.0"
+    ],
+    "weights": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "revision": "fd4b254389122332181a7c3db7f27e918eec64e3",
+    "files": [
+      {
+        "path": "README.md",
+        "bytes": 57817,
+        "sha256": "621b7e88f1867bc03d817176fc1f7f55f4b5a70654b2a07fdcda1e169efb024b"
+      },
+      {
+        "path": "config.json",
+        "bytes": 4494,
+        "sha256": "b4f01752d15a488abde3e1ab44723ae4f4b9e68a4037257b098b3737893cc1f9"
+      },
+      {
+        "path": "generation_config.json",
+        "bytes": 245,
+        "sha256": "f1b90b4513f3b34c62851049e2492d7b4c5940daf1276f89c82b8ef04127f3aa"
+      },
+      {
+        "path": "merges.txt",
+        "bytes": 1671839,
+        "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3"
+      },
+      {
+        "path": "model.safetensors",
+        "bytes": 3857413744,
+        "sha256": "38fc7fc51c5e776e840414b6fd443962e9411b9654888fd7913e4da643cb857c"
+      },
+      {
+        "path": "preprocessor_config.json",
+        "bytes": 127,
+        "sha256": "efdde1022ea9d76928bf7a9cd53139138f5ba2e466e837f08f6105ab1af1c119"
+      },
+      {
+        "path": "speech_tokenizer/config.json",
+        "bytes": 2336,
+        "sha256": "ee65bb901c876664ab8707c487157aa1a6ee57c65969b28fb5ec9dc211e68167"
+      },
+      {
+        "path": "speech_tokenizer/configuration.json",
+        "bytes": 76,
+        "sha256": "6bc26d64eb5024b4d1dab5a52371958b429256d6c9d59787f1f5294a54e0cebd"
+      },
+      {
+        "path": "speech_tokenizer/model.safetensors",
+        "bytes": 682293092,
+        "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258"
+      },
+      {
+        "path": "speech_tokenizer/preprocessor_config.json",
+        "bytes": 234,
+        "sha256": "fcb3805e597e786d4067706e602f6688524640f8d3396790e2e09b5942fcbdfb"
+      },
+      {
+        "path": "tokenizer_config.json",
+        "bytes": 7344,
+        "sha256": "dc3c31c3bdaedd5016382bb3cbe07323026775ad51f5a4fb564505992ae4a670"
+      },
+      {
+        "path": "vocab.json",
+        "bytes": 2776833,
+        "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+      }
+    ],
+    "lock": "locks/qwen-tts/requirements.txt"
+  },
+  "nemotron-asr": {
+    "repo": "Garnet-Owl/nemo-voice-typing-asr",
+    "revision": "c5d3f9b11ddaf05ccd4b93e376a4f3fe1d414a39",
+    "licence": "NVIDIA Open Model License (weights), MIT (packaging and Silero VAD)",
+    "licence_url": "https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/",
+    "python": "3.12",
+    "packages": [
+      "onnxruntime==1.32.0",
+      "numpy==2.5.5"
+    ],
+    "files": [
+      {
+        "path": "LICENSE",
+        "bytes": 1082,
+        "sha256": "a6f5b307e3ff1acc20fa2fca4ff20fa19c2e2e605fa1f2993e434683803eb61f"
+      },
+      {
+        "path": "NOTICES",
+        "bytes": 372,
+        "sha256": "5ebcc4025ac107ec76fdfb9e17cd03ab29be75cb4977b3085a08446fed706b13"
+      },
+      {
+        "path": "audio_processor_config.json",
+        "bytes": 413,
+        "sha256": "ab28d41eb87ce3922006edeb9c3fad4d5ce451f9a56a12d84f470f02a5ec157b"
+      },
+      {
+        "path": "config.json",
+        "bytes": 1250,
+        "sha256": "6adf05b927a84178cb69b62166169f7fda2ad80769735a7fb4392a6db186e3c7"
+      },
+      {
+        "path": "decoder.onnx",
+        "bytes": 4414,
+        "sha256": "3bbf05aa83ef9942a24d15fb7bc395b55fa369b2aea2883ca71f457b77df7a9b"
+      },
+      {
+        "path": "decoder.onnx.data",
+        "bytes": 28879360,
+        "sha256": "cdeaea6b84d05747168ebc6fae03a58a7b66ebd65e3959f70c8df5bfd18276c0"
+      },
+      {
+        "path": "encoder.onnx",
+        "bytes": 2738954,
+        "sha256": "89b7a08b5b1837bc1c8b3019ae0bc361cdce7250453b2daca6591473c8dd52b4"
+      },
+      {
+        "path": "encoder.onnx.data",
+        "bytes": 687187753,
+        "sha256": "1a7060f5bf919f3f76a48a0269b5134e2ce194e625206f238c4d4ed453093d0b"
+      },
+      {
+        "path": "genai_config.json",
+        "bytes": 2108,
+        "sha256": "05a7eb7cb0d9e1c0858c0624bf248beb3d1dfa1cef6d9a6effc01b479724423c"
+      },
+      {
+        "path": "joint.onnx",
+        "bytes": 1917,
+        "sha256": "4d78d3a0affc978c698e4bb04440e80f35f878e7ed957390c8c148315e31072d"
+      },
+      {
+        "path": "joint.onnx.data",
+        "bytes": 6893060,
+        "sha256": "a9c4504f7cce1935de59de7a8dfff87e7a710c37871286de6a978ff424f1f88f"
+      },
+      {
+        "path": "tokenizer.json",
+        "bytes": 49581,
+        "sha256": "d8b96152ceaaa6f4df976cecc6f954b354842d09ac2698c62507283a22167d4c"
+      },
+      {
+        "path": "vocab.txt",
+        "bytes": 4939,
+        "sha256": "fbbb3ac65aebb9f0be6020f46f3e4d0ef326b85d852d7ab92db263798b27be34"
+      }
+    ],
+    "lock": "locks/asr/requirements.txt"
+  },
+  "llmfit": {
+    "pypi": "llmfit==1.1.26"
+  }
 }

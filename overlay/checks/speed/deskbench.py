@@ -18,7 +18,8 @@ state = json.loads((HOME / "runtimes/llamacpp/server.json").read_text())
 key = (HOME / "runtimes/llamacpp/.api_key").read_text().strip()
 env = dict(os.environ, DISPLAY=a.display, XDG_SESSION_TYPE="x11"); env.pop("WAYLAND_DISPLAY", None); env.pop("XAUTHORITY", None)
 here = Path(__file__).parent
-state_file = here / f"state-{os.getpid()}.json"
+import tempfile
+state_file = Path(tempfile.mkdtemp(prefix="deskbench-")) / "state.json"
 fixture = subprocess.Popen([sys.executable, str(here / "fixture.py"), str(state_file)], env=env, stderr=subprocess.DEVNULL)
 time.sleep(2.0)
 dd = subprocess.Popen([str(HOME / "tools/deskdive/deskdive"), "mcp", "--headless"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, text=True)

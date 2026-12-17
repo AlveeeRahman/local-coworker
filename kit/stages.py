@@ -9,15 +9,17 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import tempfile
 from pathlib import Path
 
 from . import catalog, cloud, fit, hf, profiles
 from .context import Context
-from .util import KitError, download, human, output, say, sha256_file, step, warn, which
+from .util import KitError, download, human, output, safe_text, say, sha256_file, step, warn, which
 
 LAUNCH_SKILLS = ["engineering-loop", "obsidian", "project-brain"]
+LAUNCHERS = ["engineering-loop", "project-brain", "deskdive-local", "qwen3-tts-say.py"]
 
 
 # --------------------------------------------------------------------------- git helpers
@@ -170,26 +172,29 @@ def engine_facts(ctx: Context) -> dict | None:
 
 
 # --------------------------------------------------------------------------- models
-def _find_local(folder: Path, name: str, size: int) -> Path | None:
-    """A file called ``name`` of ``size`` bytes somewhere under ``folder``."""
-    for found in folder.rglob(name):
-        try:
-            real = found.resolve()
-            if real.is_file() and real.stat().st_size == size:
-                return real
-        except OSError:
-            continue
-    # Some downloaders append a suffix, and a projector is usually renamed after
-    # its model. A multi-megabyte file of exactly the same size is the same file.
-    patterns = [name + "*"] + (["*.gguf", "*.gguf_file"] if size > (64 << 20) else [])
+def _find_local(folder: Path, name: str, size: int, sha256: str | None) -> Path | None:
+    """A local copy of a wanted file under ``folder``.
+
+    With a pinned checksum, any file of the right size is a candidate and the
+    checksum decides, so a renamed copy is found and a wrong one is refused.
+    Without one, only a file with exactly the wanted name and size is accepted.
+    """
+    patterns = [name, name + "*", "*.gguf", "*.gguf_file"] if sha256 else [name]
+    seen = set()
     for pattern in patterns:
         for found in folder.rglob(pattern):
             try:
                 real = found.resolve()
-                if real.is_file() and real.stat().st_size == size:
-                    return real
+                if real in seen or not real.is_file() or real.stat().st_size != size:
+                    continue
             except OSError:
                 continue
+            seen.add(real)
+            if not sha256:
+                return real
+            say(f"  checking {real.name} against the pinned checksum ...")
+            if sha256_file(real) == sha256:
+                return real
     return None
 
 
@@ -206,17 +211,46 @@ def _progress(name: str):
     return show
 
 
+def _verified(ctx: Context, target: Path, sha256: str) -> bool:
+    """True when ``target`` is known to hold ``sha256``. A file is hashed once, then remembered
+    by size and modification time, so repeated runs do not re-read tens of gigabytes."""
+    state = ctx.state()
+    known = (state.get("verified") or {}).get(str(target))
+    try:
+        info = target.stat()
+    except OSError:
+        return False
+    stamp = [sha256, info.st_size, int(info.st_mtime)]
+    if known == stamp:
+        return True
+    say(f"  checking {target.name} against the pinned checksum ...")
+    if sha256_file(target) != sha256:
+        return False
+    state.setdefault("verified", {})[str(target)] = stamp
+    ctx.save_state(state)
+    return True
+
+
 def fetch_file(ctx: Context, repo: str, revision: str, item: dict, target: Path) -> None:
-    """Put one model file at ``target``: link a local copy, else download with resume."""
-    name = target.name
-    if target.exists() and target.stat().st_size == item["bytes"]:
-        say(f"  have {name}")
-        return
+    """Put one file at ``target``: keep a good copy, link a local one, else download with resume.
+
+    Whenever a checksum is pinned the file is checked against it, wherever it came from.
+    """
+    name, sha256 = target.name, item.get("sha256") or None
+    if not re.fullmatch(r"[\w][\w.+-]*", name):
+        raise KitError(f"refusing the file name {safe_text(name)!r}: only letters, digits, dot, dash, plus and "
+                       "underscore are accepted")
+    if not ctx.runner.dry_run and target.exists() and target.stat().st_size == item["bytes"]:
+        if not sha256 or _verified(ctx, target, sha256):
+            say(f"  have {name}")
+            return
+        warn(f"{name} is the right size but not the pinned file; fetching it again")
+        target.unlink()
     source_dir = ctx.options.get("models_from")
     if source_dir:
-        local = _find_local(Path(source_dir).expanduser(), item["path"].rsplit("/", 1)[-1], item["bytes"])
+        local = _find_local(Path(source_dir).expanduser(), item["path"].rsplit("/", 1)[-1], item["bytes"], sha256)
         if local is not None:
-            say(f"  linking {name} from {local}")
+            say(f"  linking {name} from {local}" + (" (checksum verified)" if sha256 else " (same name and size)"))
             ctx.runner.link(local, target)
             return
     say(f"  downloading {name} ({human(item['bytes'])}) from {repo}")
@@ -224,7 +258,9 @@ def fetch_file(ctx: Context, repo: str, revision: str, item: dict, target: Path)
         ctx.runner.run(["curl", "-L", "-C", "-", "-o", target, hf.file_url(repo, item["path"], revision)])
         return
     download(hf.file_url(repo, item["path"], revision), target, size=item["bytes"], token=ctx.token(),
-             progress=_progress(name))
+             progress=_progress(name), sha256=sha256)
+    if sha256:
+        say(f"    {name}: checksum verified")
 
 
 def install_model(ctx: Context, model: dict, with_projector: bool = True) -> dict:
@@ -251,6 +287,8 @@ def model_from_link(ctx: Context, text: str) -> list[dict]:
     """Candidate models behind a pasted Hugging Face link, largest first, each with a verdict."""
     from . import gguf
     link = hf.parse_link(text)
+    # A branch can move between two requests. Read everything from the commit it points at now.
+    link.revision = hf.resolve_revision(link.repo, link.revision, ctx.token())
     tree = hf.repo_tree(link.repo, link.revision, ctx.token())
     chosen = hf.choose(hf.groups(tree), link)
     if not chosen:
@@ -265,13 +303,15 @@ def model_from_link(ctx: Context, text: str) -> list[dict]:
             meta = gguf.profile(gguf.read_remote(hf.file_url(link.repo, group.files[0]["path"], link.revision),
                                                  ctx.token()))
         except KitError as error:
-            warn(f"could not read the header of {group.files[0]['path']}: {error}")
+            warn(f"could not read the header of {safe_text(group.files[0]['path'])}: {error}")
         moe = bool(meta.get("experts")) if meta else None
         verdict = fit.judge(group.total_bytes, ctx.hw, moe=moe, projector=bool(projector), tandem=tandem)
         out.append({"id": group.model_id if len(group.files) == 1 else re.sub(r"-\d{5}-of-\d{5}$", "", group.model_id),
                     "name": f"{link.repo.split('/')[-1]} {group.label}", "repo": link.repo, "revision": link.revision,
-                    "files": [{"path": item["path"], "bytes": item["bytes"]} for item in group.files],
-                    "projector": ({"path": projector["path"], "bytes": projector["bytes"]} if projector else None),
+                    "files": [{"path": item["path"], "bytes": item["bytes"], "sha256": item.get("sha256", "")}
+                              for item in group.files],
+                    "projector": ({"path": projector["path"], "bytes": projector["bytes"],
+                                   "sha256": projector.get("sha256", "")} if projector else None),
                     "kind": "moe" if moe else ("dense" if moe is False else "unknown"),
                     "engine": "tandem" if verdict.needs_tandem else "any",
                     "native_context": meta.get("native_context", 0), "chat_template": meta.get("has_chat_template"),
@@ -300,7 +340,8 @@ def stage_models(ctx: Context) -> None:
         group, _ = fit.best_group(
             [hf.FileGroup(item["label"], item["files"], item["id"]) for item in candidates], ctx.hw,
             moe=candidates[0]["kind"] == "moe" if candidates[0]["kind"] != "unknown" else None,
-            projector=bool(candidates[0]["projector"]))
+            projector=bool(candidates[0]["projector"]),
+            tandem=bool(engine_facts(ctx)) or (ctx.runner.dry_run and ctx.options.get("tandem", True)))
         if group is None:
             raise KitError(f"nothing in {text} fits this machine and its free disk")
         model = next(item for item in candidates if item["files"] == group.files)
@@ -369,7 +410,7 @@ def stage_keys(ctx: Context) -> None:
             raise KitError(f"the {item['name']} key {problem}. Nothing was saved.")
         updates[item["env"]] = key
     names = cloud.set_env(ctx.root / ".env", updates, dry_run=ctx.runner.dry_run)
-    say(f"  saved to {ctx.root / '.env'} (mode 600): " + ", ".join(names))
+    say(f"  {'would save' if ctx.runner.dry_run else 'saved'} to {ctx.root / '.env'} (mode 600): " + ", ".join(names))
     ctx.mark("keys", providers=sorted(keys))
 
 
@@ -405,11 +446,12 @@ def launch_skills(ctx: Context) -> list[str]:
 def stage_overlay(ctx: Context) -> None:
     step("Launchers, plugins, skills and checks")
     overlay = ctx.kit / "overlay"
-    for script in sorted((overlay / "bin").iterdir()):
-        ctx.runner.copy(script, ctx.root / "bin" / script.name, mode=0o755)
+    for name in LAUNCHERS:
+        ctx.runner.copy(overlay / "bin" / name, ctx.root / "bin" / name, mode=0o755)
     ctx.runner.write(ctx.root / "bin" / "coworker", COWORKER, mode=0o755)
     ctx.runner.write(ctx.root / "bin" / ".launch-skills", ",".join(launch_skills(ctx)) + "\n")
-    ctx.runner.copy(overlay / "plugins" / "project-brain", ctx.root / "plugins" / "project-brain")
+    for name in ("__init__.py", "brain.py", "plugin.yaml"):
+        ctx.runner.copy(overlay / "plugins" / "project-brain" / name, ctx.root / "plugins" / "project-brain" / name)
     for skill in ("software-development/engineering-loop", "software-development/project-brain"):
         ctx.runner.copy(overlay / "skills" / skill, ctx.root / "skills" / skill)
     ctx.runner.copy(overlay / "checks", ctx.root / "checks")
@@ -439,6 +481,15 @@ def stage_overlay(ctx: Context) -> None:
             if target.exists() and not target.is_symlink():
                 warn(f"{target} exists and is not a link; left alone")
                 continue
+            if target.is_symlink() and not ctx.options.get("force_links"):
+                # A command that already points at another install stays with it. Replacing it
+                # here would silently move `coworker` to this folder.
+                points_at = Path(os.path.realpath(target))
+                ours = any(base.resolve() in points_at.parents for base in (ctx.root, ctx.kit))
+                if not ours and points_at.exists():
+                    warn(f"{target} already points at {points_at}; left alone. "
+                         "Use --force-links to point it at this install.")
+                    continue
             ctx.runner.link(source, target)
         if str(local_bin) not in os.environ.get("PATH", "").split(":"):
             warn(f"{local_bin} is not on your PATH. Add it, or call {ctx.root / 'bin' / 'coworker'} directly.")
@@ -477,14 +528,25 @@ def stage_roles(ctx: Context) -> None:
         say(f"  reads images: {roles['eyes']}")
     worker = roles.get("worker")
     if worker and worker != default:
+        routes = [{"name": "swarm", "description": "Small shared worker for parallel tasks.",
+                   "provider": "llamacpp", "model": worker},
+                  {"name": "base", "description": "The default parent model for this child.",
+                   "provider": "llamacpp", "model": default}]
+        taken = {"swarm", "base"}
+        for model_id in models:
+            if model_id in (worker, default):
+                continue
+            # A short route name from the model's own name: "Qwen3.8-27B-UD-Q4_K_M" -> "qwen3-8-27b".
+            name = re.sub(r"[^a-z0-9]+", "-", "-".join(model_id.lower().split("-")[:2])).strip("-") or "model"
+            while name in taken:
+                name += "-2"
+            taken.add(name)
+            routes.append({"name": name, "description": f"{model_id} for this child (the GPU swaps models).",
+                           "provider": "llamacpp", "model": model_id})
         patch["set"]["delegation"] = {
             "backend": "model_map", "max_concurrent_children": 5, "oneshot_max_children": 5,
-            "backends": {"model_map": {"default": "swarm", "options": [
-                {"name": "swarm", "description": "Small shared worker for parallel tasks.",
-                 "provider": "llamacpp", "model": worker},
-                {"name": "base", "description": "The default parent model for this child.",
-                 "provider": "llamacpp", "model": default}]}}}
-        say(f"  parallel workers: {worker}")
+            "backends": {"model_map": {"default": "swarm", "options": routes}}}
+        say(f"  parallel workers: {worker}; routes: {', '.join(route['name'] for route in routes)}")
     ctx.merge_config(patch)
     apply_reasoning(ctx)
     state = ctx.state()
@@ -501,68 +563,86 @@ def _pinned_clone(ctx: Context, name: str, work: Path) -> Path:
     return target
 
 
+def _build_addon(ctx: Context, name: str, source: Path, staged: Path) -> None:
+    """Assemble one add-on in ``staged``. Nothing here touches the install."""
+    stamp = " · ".join(str(ctx.pins[name].get(key, "")) for key in ("repo", "tag", "commit")) + "\n"
+    if name == "ponytail":
+        shutil.copytree(source, staged, ignore=shutil.ignore_patterns(".git"))
+        return
+    staged.mkdir(parents=True)
+    if name == "superpowers":
+        for item in ("plugin.yaml", "__init__.py"):
+            shutil.copyfile(source / ".hermes-plugin" / item, staged / item)
+        shutil.copytree(source / "skills", staged / "skills")
+        # Upstream's example prints the whole environment. Keep the workflow,
+        # but never show a command that dumps secret values into a log.
+        skill = staged / "skills" / "systematic-debugging" / "SKILL.md"
+        if skill.exists():
+            skill.write_text(re.sub(
+                r"^([ \t]*)printenv\b[^\n]*",
+                r"\1# Check only the names of required variables; never print their values.",
+                skill.read_text(encoding="utf-8"), flags=re.M), encoding="utf-8")
+    else:
+        upstream = source / "SKILL.md" if name == "humanizer" else source / "skills" / name / "SKILL.md"
+        text = upstream.read_text(encoding="utf-8")
+        if name == "humanizer":
+            text = re.sub(r"^name: humanizer\s*$", "name: humanizer-upstream", text, count=1, flags=re.M)
+        (staged / "SKILL.md").write_text(text, encoding="utf-8")
+    shutil.copyfile(source / "LICENSE", staged / "LICENSE")
+    (staged / "UPSTREAM.md").write_text(stamp)
+
+
 def stage_addons(ctx: Context) -> None:
     step("Workflow add-ons (Ponytail, Superpowers, Humanizer, Caveman, official plugins)")
-    for name in ctx.pins["hermes-plugins"]:
+    enabled = []
+    for name, commit in ctx.pins["hermes-plugins"].items():
         if (ctx.root / "plugins" / name).exists():
             say(f"  have plugin {name}")
+            enabled.append(name)
             continue
-        ctx.hermes("plugins", "install", name, "--enable", "--yes-deps", check=False)
+        done = ctx.hermes("plugins", "install", name, "--ref", commit, "--enable", "--yes-deps",
+                          check=False, capture=True)
+        if done is None or done.returncode == 0:
+            enabled.append(name)
+        else:
+            warn(f"Hermes could not install its {name} plugin; it is left out. Retry with `kit add addons`.\n"
+                 + (done.stdout or "").strip()[-400:])
     plugins, skills = ctx.root / "plugins", ctx.root / "skills" / "upstream"
-    todo = [name for name, target in (("ponytail", plugins / "ponytail"), ("superpowers", plugins / "superpowers"),
-                                      ("humanizer", skills / "humanizer-upstream"), ("caveman", skills / "caveman"))
-            if not target.exists()]
+    targets = {"ponytail": plugins / "ponytail", "superpowers": plugins / "superpowers",
+               "humanizer": skills / "humanizer-upstream", "caveman": skills / "caveman"}
+    todo = [name for name, target in targets.items() if not target.exists()]
     if not todo:
         say("  add-ons already present")
     if todo and ctx.runner.dry_run:
         for name in todo:
             _git(ctx, "clone", "--filter=blob:none", "--no-checkout", ctx.pins[name]["repo"], f"<tmp>/{name}")
     elif todo:
+        (ctx.root / "cache").mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=ctx.root / "cache") as tmp:
             work = Path(tmp)
             for name in todo:
-                source = _pinned_clone(ctx, name, work)
-                stamp = " · ".join(str(ctx.pins[name].get(key, "")) for key in ("repo", "tag", "commit")) + "\n"
-                if name == "ponytail":
-                    shutil.copytree(source, plugins / "ponytail", ignore=shutil.ignore_patterns(".git"))
-                elif name == "superpowers":
-                    target = plugins / "superpowers"
-                    target.mkdir(parents=True)
-                    for item in ("plugin.yaml", "__init__.py"):
-                        shutil.copyfile(source / ".hermes-plugin" / item, target / item)
-                    shutil.copytree(source / "skills", target / "skills")
-                    # Upstream's example prints the whole environment. Keep the workflow,
-                    # but never show a command that dumps secret values into a log.
-                    skill = target / "skills" / "systematic-debugging" / "SKILL.md"
-                    if skill.exists():
-                        skill.write_text(re.sub(
-                            r"^([ \t]*)printenv\b[^\n]*",
-                            r"\1# Check only the names of required variables; never print their values.",
-                            skill.read_text(encoding="utf-8"), flags=re.M), encoding="utf-8")
-                    shutil.copyfile(source / "LICENSE", target / "LICENSE")
-                    (target / "UPSTREAM.md").write_text(stamp)
-                else:
-                    target = skills / ("humanizer-upstream" if name == "humanizer" else name)
-                    target.mkdir(parents=True)
-                    upstream = source / "SKILL.md" if name == "humanizer" else source / "skills" / name / "SKILL.md"
-                    text = upstream.read_text(encoding="utf-8")
-                    if name == "humanizer":
-                        text = re.sub(r"^name: humanizer\s*$", "name: humanizer-upstream", text, count=1, flags=re.M)
-                    (target / "SKILL.md").write_text(text, encoding="utf-8")
-                    shutil.copyfile(source / "LICENSE", target / "LICENSE")
-                    (target / "UPSTREAM.md").write_text(stamp)
+                # Built beside the install and moved in with one rename, so an interrupted run
+                # never leaves half an add-on for the next run to mistake for a finished one.
+                staged = work / "staged" / name
+                _build_addon(ctx, name, _pinned_clone(ctx, name, work), staged)
+                targets[name].parent.mkdir(parents=True, exist_ok=True)
+                os.replace(staged, targets[name])
                 say(f"  installed {name} {ctx.pins[name].get('tag') or ctx.pins[name].get('version', '')}")
+    enabled += [name for name in ("ponytail", "superpowers") if ctx.runner.dry_run or targets[name].exists()]
     ctx.merge_config({"set": {"plugins": {"entries": {"ponytail": {"allow_tool_override": False},
                                                        "superpowers": {"allow_tool_override": False}}}},
-                      "append": {"plugins.enabled": ["ponytail", "superpowers", *ctx.pins["hermes-plugins"]]}})
+                      "append": {"plugins.enabled": enabled}})
     ctx.mark("addons")
 
 
 # --------------------------------------------------------------------------- browser
 def _mcp_probe(ctx: Context, call: tuple[str, str], server: list[str]) -> bool:
     checker = ctx.kit / "overlay" / "checks" / "mcp-call.py"
-    done = ctx.runner.run(["python3", "-I", checker, "--call", call[0], call[1], "--", *server],
-                          check=False, capture=True, quiet=True)
+    try:
+        done = ctx.runner.run(["python3", "-I", checker, "--call", call[0], call[1], "--", *server],
+                              check=False, capture=True, quiet=True, timeout=120)
+    except KitError:
+        return False   # no answer in time counts as a browser that does not work here
     return done is not None and done.returncode == 0 and "isError\": true" not in (done.stdout or "")
 
 
@@ -578,13 +658,17 @@ def stage_browser(ctx: Context) -> None:
     home = ctx.root / "tools" / "playwright-mcp"
     cli = home / "node_modules" / "@playwright" / "mcp" / "cli.js"
     if not cli.exists():
-        ctx.runner.mkdir(home)
-        ctx.runner.run([npm, "install", "--prefix", home, "--save-exact", f"{pin['npm']}@{pin['version']}"],
+        # `npm ci` installs exactly what the lock file lists and checks each package's integrity
+        # hash. Install scripts are off: the kit uses a browser already on the machine.
+        lock = ctx.kit / pin["lock"]
+        for name in ("package.json", "package-lock.json"):
+            ctx.runner.copy(lock / name, home / name)
+        ctx.runner.run([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--prefix", home],
                        env={"PATH": f"{Path(node).parent}:{os.environ.get('PATH', '')}"})
     else:
         say("  Playwright MCP already installed")
     # Choose the browser by test. On Ubuntu 24.04 only a packaged browser can use its sandbox.
-    chosen = ctx.options.get("browser_path")
+    chosen = ctx.options.get("browser_path")   # --browser PATH
     base = [node, str(cli), "--headless", "--isolated"]
     if not chosen and not ctx.runner.dry_run:
         for candidate in ctx.hw["browsers"]:
@@ -648,8 +732,9 @@ def stage_desktop(ctx: Context) -> None:
         if not cargo and not ctx.runner.dry_run:
             raise KitError("building DeskDive needs Rust 1.89 or newer. Install it from https://rustup.rs "
                            "and run `kit add desktop`.")
-        if cargo and tuple(int(part) for part in cargo.split(".")[:2]) < (1, 89):
-            raise KitError(f"cargo {cargo} is too old for DeskDive, which needs 1.89. Run `rustup update`.")
+        need = tuple(int(part) for part in pin["min_cargo"].split("."))
+        if cargo and tuple(int(part) for part in cargo.split(".")[:2]) < need:
+            raise KitError(f"cargo {cargo} is too old for DeskDive, which needs {pin['min_cargo']}. Run `rustup update`.")
         source = ctx.root / "engine" / "DeskDive"
         cached = ctx.options.get("deskdive_source")
         checkout_at(ctx, pin["repo"], pin["commit"], source, Path(cached) if cached else None)
@@ -685,32 +770,51 @@ def stage_desktop(ctx: Context) -> None:
 
 
 # --------------------------------------------------------------------------- voice
+TTS_ENGINES = {
+    "qwen3-tts": "Qwen3-TTS 1.7B: natural, copies a voice from a short clip. 4 GB, slower than real time on a CPU",
+    "piper": "Piper: clear and fast on any CPU, about 80 MB with a voice",
+    "kittentts": "KittenTTS: the smallest, 25 to 80 MB, for weak hardware",
+}
+ASR_ENGINES = {
+    "nemotron": "Nemotron streaming 0.6B: English, punctuated, about 2 s per sentence on a CPU. 730 MB",
+    "whisper-base": "Whisper base: many languages, light. 150 MB",
+    "whisper-small": "Whisper small: many languages, more accurate. 500 MB",
+    "whisper-medium": "Whisper medium: better again, slow without a spare GPU. 1.5 GB",
+    "whisper-large-v3-turbo": "Whisper large-v3 turbo: the most accurate here. 1.6 GB, wants 6 GB of free memory",
+}
+
+
 def stage_voice(ctx: Context) -> None:
+    engine = ctx.options.get("tts") or "qwen3-tts"
+    if engine not in TTS_ENGINES:
+        raise KitError(f"unknown speech engine '{engine}'. Choose from: " + ", ".join(TTS_ENGINES))
+    if engine != "qwen3-tts":
+        step(f"Spoken replies ({engine})")
+        # Hermes ships and pins these two engines itself.
+        done = ctx.hermes("tools", "post-setup", engine, check=False, capture=True)
+        if done is not None and done.returncode != 0:
+            raise KitError(f"Hermes could not install {engine}:\n" + (done.stdout or "").strip()[-600:])
+        ctx.merge_config({"set": {"tts": {"provider": engine}}})
+        ctx.mark("voice", engine=engine)
+        return
     step("Spoken replies (Qwen3-TTS)")
     pin = ctx.pins["qwen-tts"]
-    if not which("uv") and not ctx.runner.dry_run:
-        raise KitError("the voice engine needs uv. Hermes installs it under tools/; add it to PATH and retry.")
-    home = ctx.root / "tools" / "qwen3-tts"
-    venv = home / "venv"
-    if not (venv / "bin" / "python").exists():
-        ctx.runner.run(["uv", "venv", "--python", pin["python"], venv])
-        # The default torch wheel may be built for a newer CUDA than the driver. Speech runs on
-        # the CPU on purpose: the chat model fills the GPU.
-        ctx.runner.run(["uv", "pip", "install", "--python", venv / "bin" / "python", pin["pypi"], *pin["extra"]])
-    else:
-        say("  voice environment already present")
+    venv = ctx.root / "tools" / "qwen3-tts" / "venv"
+    # The default torch wheel may target a newer CUDA than the driver. Speech runs on the CPU on
+    # purpose: the chat model fills the GPU.
+    _locked_venv(ctx, venv, pin)
     weights = ctx.root / "models" / "speech" / "Qwen3-TTS-12Hz-1.7B-Base"
     source = ctx.options.get("voice_weights")
     if source:
         ctx.runner.link(Path(source).expanduser(), weights)
-    elif not weights.exists():
-        tree = [] if ctx.runner.dry_run else hf.repo_tree(pin["weights"], "main", ctx.token())
-        say(f"  downloading {pin['weights']} ({human(sum(item['bytes'] for item in tree))})")
-        if ctx.runner.dry_run:
-            ctx.runner.run(["curl", "-L", "-O", f"https://huggingface.co/{pin['weights']}/resolve/main/..."])
-        for item in tree:
-            download(hf.file_url(pin["weights"], item["path"]), weights / item["path"], size=item["bytes"],
-                     token=ctx.token(), progress=_progress(item["path"]) if item["bytes"] > 50 << 20 else None)
+    else:
+        say(f"  {pin['weights']} at {pin['revision'][:10]} ({human(sum(item['bytes'] for item in pin['files']))})")
+        # Every file, every run: complete files are skipped, so an interrupted download is finished.
+        for item in pin["files"]:
+            relative = Path(item["path"])
+            if relative.is_absolute() or ".." in relative.parts:
+                raise KitError(f"refusing the path {safe_text(item['path'])!r} pinned for {pin['weights']}")
+            fetch_file(ctx, pin["weights"], pin["revision"], item, weights / relative)
     voices = ctx.root / "models" / "speech" / "voices"
     clip, words = ctx.options.get("voice_clip"), ctx.options.get("voice_words")
     if clip and words:
@@ -720,30 +824,145 @@ def stage_voice(ctx: Context) -> None:
         warn("Qwen3-TTS has no built-in voice. Record a clip of a few seconds, save it as "
              f"{voices / 'default.wav'}, and put its exact words in {voices / 'default.txt'}. "
              "Spoken replies stay silent until then.")
-    command = (f"{venv / 'bin' / 'python'} {ctx.root / 'bin' / 'qwen3-tts-say.py'} "
+    command = (f"{_shell(venv / 'bin' / 'python')} {_shell(ctx.root / 'bin' / 'qwen3-tts-say.py')} "
                "--text-file {input_path} --out {output_path}")
     ctx.merge_config({"set": {"tts": {"provider": "qwen3-tts", "providers": {"qwen3-tts": {
         "type": "command", "command": command, "output_format": "wav", "timeout": 900}}}}})
-    ctx.mark("voice")
+    ctx.mark("voice", engine="qwen3-tts")
+
+
+def _shell(path) -> str:
+    """A path as one word of a command that Hermes will hand to a shell.
+
+    Hermes quotes the {placeholders} itself and nothing else, so every path the
+    kit writes into a command template is quoted here. Braces would be read as
+    placeholders, which is why check_root refuses them in an install folder.
+    """
+    return shlex.quote(str(path))
+
+
+def check_root(root: Path) -> None:
+    """Refuse an install folder that cannot be written safely into command templates and INI files."""
+    text = str(root)
+    bad = sorted({ch for ch in text if ch in "{}\n\r\t\"'`$;&|<>*?!\\" or ord(ch) < 32})
+    if bad:
+        raise KitError(f"the install folder {safe_text(text)!r} contains characters that would break the "
+                       "commands and settings written for it (" + " ".join(repr(ch) for ch in bad) + "). "
+                       "Choose a folder whose path has only letters, digits, spaces, / . _ and -")
+
+
+def _locked_venv(ctx: Context, venv: Path, pin: dict) -> None:
+    """A virtual environment holding exactly the hash-locked packages. A marker written after a
+    successful install is what counts as installed, so a failed pip run is retried, not trusted."""
+    marker = venv / ".kit-installed"
+    lock = ctx.kit / pin["lock"]
+    wanted = sha256_file(lock) if lock.exists() else ""
+    if marker.exists() and marker.read_text(encoding="utf-8").strip() == wanted:
+        say("  environment already installed")
+        return
+    uv = ctx.uv() or ("uv" if ctx.runner.dry_run else None)
+    if uv is None:
+        raise KitError("uv was not found. Hermes installs it under tools/; install Hermes first (`kit add hermes`), "
+                       "or install uv from https://docs.astral.sh/uv/")
+    python = venv / "bin" / "python"
+    if not python.exists():
+        ctx.runner.run([uv, "venv", "--python", pin["python"], venv])
+    ctx.runner.run([uv, "pip", "install", "--python", python, "--require-hashes", "-r", lock])
+    ctx.runner.write(marker, wanted + "\n")
 
 
 # --------------------------------------------------------------------------- voice typing
+def _ffmpeg(ctx: Context) -> str:
+    """Hermes ships ffmpeg; fall back to the system one."""
+    found = sorted((ctx.root / "tools").glob("ffmpeg-*/bin/ffmpeg"))
+    return str(found[-1]) if found else (which("ffmpeg") or "ffmpeg")
+
+
 def stage_listen(ctx: Context) -> None:
-    step("Voice typing (local Whisper)")
-    # Hermes ships the install hook for its own speech-to-text extra. Qwen3-TTS only speaks;
-    # it cannot transcribe, so listening is a separate model.
-    done = ctx.hermes("tools", "post-setup", "faster_whisper", check=False, capture=True)
-    if done is not None and done.returncode != 0:
-        raise KitError("Hermes could not install its local speech-to-text package:\n"
-                       + (done.stdout or "").strip()[-600:])
-    ctx.merge_config({"set": {"stt": {"enabled": True, "provider": "local",
-                                      "local": {"model": ctx.options.get("listen_model", "base")}}}})
+    engine = ctx.options.get("asr") or "nemotron"
+    if engine not in ASR_ENGINES:
+        raise KitError(f"unknown speech recogniser '{engine}'. Choose from: " + ", ".join(ASR_ENGINES))
+    # Qwen3-TTS only speaks. Listening is a separate model.
+    if engine.startswith("whisper-"):
+        step(f"Voice typing ({engine})")
+        done = ctx.hermes("tools", "post-setup", "faster_whisper", check=False, capture=True)
+        if done is not None and done.returncode != 0:
+            raise KitError("Hermes could not install its local speech-to-text package:\n"
+                           + (done.stdout or "").strip()[-600:])
+        ctx.merge_config({"set": {"stt": {"enabled": True, "provider": "local",
+                                          "local": {"model": engine[len("whisper-"):]}}}})
+    else:
+        step("Voice typing (Nemotron streaming ASR)")
+        pin = ctx.pins["nemotron-asr"]
+        venv = ctx.root / "tools" / "asr" / "venv"
+        python = venv / "bin" / "python"
+        _locked_venv(ctx, venv, pin)
+        model = ctx.root / "models" / "speech" / "nemotron-asr"
+        say(f"  model licence: {pin['licence']}")
+        say(f"                 {pin['licence_url']}")
+        for item in pin["files"]:
+            fetch_file(ctx, pin["repo"], pin["revision"], item, model / item["path"])
+        ctx.runner.copy(ctx.kit / "overlay" / "bin" / "nemo-asr.py", ctx.root / "bin" / "nemo-asr.py", mode=0o755)
+        ctx.runner.copy(ctx.kit / "overlay" / "bin" / "dictation_text.py", ctx.root / "bin" / "dictation_text.py",
+                        mode=0o644)
+        dictionary = ctx.root / "voice-dictionary.txt"
+        if ctx.runner.dry_run or not dictionary.exists():
+            ctx.runner.write(dictionary, "# Words the recogniser gets wrong, one rule per line:  heard => written\n"
+                                         "# hermes agent => Hermes Agent\n")
+        command = (f"{_shell(python)} {_shell(ctx.root / 'bin' / 'nemo-asr.py')} --model-dir {_shell(model)} "
+                   f"--ffmpeg {_shell(_ffmpeg(ctx))} --input {{input_path}} --out {{output_path}}")
+        ctx.merge_config({"set": {"stt": {"enabled": True, "provider": "nemotron", "providers": {"nemotron": {
+            "type": "command", "command": command, "output_format": "txt", "timeout": 120}}}}})
     if not ctx.runner.dry_run and not (which("arecord") or which("pw-record") or which("parecord")):
         warn("no recording tool was found. Voice typing needs a working microphone and PortAudio "
              "(Ubuntu: sudo apt install libportaudio2).")
     say("  in the chat, turn it on with /voice on. What you say becomes the message, so it can also")
     say("  steer the browser and the desktop.")
-    ctx.mark("listen")
+    ctx.mark("listen", engine=engine)
+
+
+# --------------------------------------------------------------------------- traces
+RELAY = """# Written by Local Coworker. Local trace log only: nothing leaves this machine.
+version = 1
+
+[[components]]
+kind = "observability"
+enabled = true
+
+[components.config]
+version = 4
+enable_full_payloads = false
+
+[components.config.atof]
+enabled = true
+
+[[components.config.atof.sinks]]
+type = "file"
+output_directory = "{directory}"
+filename = "events.jsonl"
+mode = "append"
+
+[components.config.opentelemetry]
+enabled = false
+"""
+
+
+def stage_traces(ctx: Context) -> None:
+    step("Trace log (NVIDIA NeMo Relay, local file only)")
+    # Hermes has Relay built in. This points it at a file sink inside the install and makes sure
+    # no OpenTelemetry exporter is started. Even without full payloads a trace can hold prompts
+    # and tool arguments, so the folder is private.
+    directory = ctx.root / "logs" / "nemo-relay"
+    config = ctx.root / "relay-plugins.toml"
+    ctx.runner.mkdir(directory)
+    if not ctx.runner.dry_run:
+        os.chmod(directory, 0o700)
+    ctx.runner.write(config, RELAY.format(directory=directory), mode=0o600)
+    names = cloud.set_env(ctx.root / ".env", {"HERMES_NEMO_RELAY_PLUGINS_TOML": str(config),
+                                               "OTEL_SDK_DISABLED": "true"}, dry_run=ctx.runner.dry_run)
+    say(f"  {'would set' if ctx.runner.dry_run else 'set'} in .env: " + ", ".join(names))
+    say(f"  events go to {directory / 'events.jsonl'}. Treat that file as sensitive.")
+    ctx.mark("traces")
 
 
 # --------------------------------------------------------------------------- service
@@ -760,5 +979,6 @@ def stage_service(ctx: Context) -> None:
 STAGES = {
     "hermes": stage_hermes, "engine": stage_engine, "models": stage_models, "keys": stage_keys,
     "overlay": stage_overlay, "addons": stage_addons, "browser": stage_browser, "desktop": stage_desktop,
-    "voice": stage_voice, "listen": stage_listen, "roles": stage_roles, "service": stage_service,
+    "voice": stage_voice, "listen": stage_listen, "traces": stage_traces, "roles": stage_roles,
+    "service": stage_service,
 }

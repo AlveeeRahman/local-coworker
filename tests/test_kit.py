@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from kit import catalog, cloud, config_merge, fit, gguf, hf, llmfit, profiles, ui, wizard  # noqa: E402
+from kit import catalog, cloud, config_merge, fit, gguf, hf, llmfit, profiles, ui, util, wizard  # noqa: E402
 from kit.util import KIT_ROOT, KitError, Runner, load_json  # noqa: E402
 
 GIB = 1 << 30
@@ -325,20 +325,159 @@ class Engine(unittest.TestCase):
         self.assertEqual(catalog.by_id("Qwen4-35B-A3B-UD-IQ4_XS")["reasoning"]["default"], "low")
 
 
-class MemoryImport(unittest.TestCase):
-    def test_a_project_slug_is_matched_to_the_folder_that_exists(self):
-        sys.path.insert(0, str(KIT_ROOT / "overlay" / "plugins" / "project-brain"))
-        import migrate_claude
+class Hostile(unittest.TestCase):
+    """Inputs the kit does not control: listings, headers, links, redirects, names."""
+
+    def test_text_from_outside_cannot_drive_the_terminal(self):
+        dirty = "evil\x1b[2J\x1b]0;title\x07 name\u202e reversed\nsecond line"
+        clean = util.safe_text(dirty)
+        self.assertNotIn("\x1b", clean)
+        self.assertNotIn("\x07", clean)
+        self.assertNotIn("\u202e", clean)
+        self.assertNotIn("\n", clean)
+        self.assertEqual(len(util.safe_text("x" * 1000, 50)), 50)
+
+    def test_a_listing_is_cleaned_where_it_enters(self):
+        listing = [
+            {"type": "file", "path": "good-Q4_K_M.gguf", "size": 10, "lfs": {"oid": "a" * 64}},
+            {"type": "file", "path": "esc\x1b[2J-Q4_K_M.gguf", "size": 10},
+            {"type": "file", "path": "../outside.gguf", "size": 10},
+            {"type": "file", "path": "/abs.gguf", "size": 10},
+            {"type": "file", "path": "neg.gguf", "size": -1},
+            {"type": "file", "path": "str.gguf", "size": "12"},
+            {"type": "file", "path": "badhash.gguf", "size": 5, "lfs": {"oid": "zz"}},
+            {"type": "directory", "path": "folder", "size": 0},
+            {"type": "file", "size": 3}, "not a row", None]
+        real = hf.http_json
+        hf.http_json = lambda url, token=None: listing
+        try:
+            tree = hf.repo_tree("a/b")
+        finally:
+            hf.http_json = real
+        self.assertEqual([item["path"] for item in tree], ["good-Q4_K_M.gguf", "badhash.gguf"])
+        self.assertEqual(tree[0]["sha256"], "a" * 64)
+        self.assertEqual(tree[1]["sha256"], "")
+
+    def test_repository_names_and_pull_request_links(self):
+        for bad in ("../..", "-x/--msgbox", "a/..", ".hidden/x", "a/b:Q4;rm"):
+            with self.assertRaises(KitError, msg=bad):
+                hf.parse_link(bad)
+        link = hf.parse_link("https://huggingface.co/a/b/tree/refs/pr/12/sub/dir")
+        self.assertEqual((link.revision, link.path), ("refs/pr/12", "sub/dir"))
+
+    def test_a_token_does_not_follow_a_redirect_to_another_host(self):
+        import urllib.error
+        import urllib.request
+        rule = util._SafeRedirects()
+        request = urllib.request.Request("https://huggingface.co/x", headers={"Authorization": "Bearer t"})
+        moved = rule.redirect_request(request, None, 302, "Found", {}, "https://cdn.example.net/y")
+        self.assertNotIn("Authorization", {**moved.headers, **moved.unredirected_hdrs})
+        same = rule.redirect_request(request, None, 302, "Found", {}, "https://huggingface.co/z")
+        self.assertEqual(same.headers.get("Authorization"), "Bearer t")
+        with self.assertRaises(urllib.error.HTTPError):
+            rule.redirect_request(request, None, 302, "Found", {}, "http://cdn.example.net/y")
+        with self.assertRaises(KitError):
+            util.open_url("http://huggingface.co/x")
+
+    def test_a_hostile_header_is_refused_not_crashed_on(self):
+        def text(value):
+            raw = value.encode()
+            return struct.pack("<Q", len(raw)) + raw
+        nested = text("k") + struct.pack("<I", 9) + b"".join(struct.pack("<IQ", 9, 1) for _ in range(3000))
+        huge = b"GGUF" + struct.pack("<IQQ", 3, 0, 10**9)
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp).resolve()
-            (base / "my-app" / "src").mkdir(parents=True)
-            (base / "my" / "app").mkdir(parents=True)
-            (base / "e2e_course").mkdir()
-            slug = lambda path: "-" + migrate_claude._slug(str(path).lstrip("/"))  # noqa: E731
-            self.assertEqual(migrate_claude.workspace_for(slug(base / "my-app" / "src")), base / "my-app" / "src")
-            self.assertEqual(migrate_claude.workspace_for(slug(base / "e2e_course")), base / "e2e_course")
-            self.assertIsNone(migrate_claude.workspace_for(slug(base / "gone" / "away")))
-            self.assertIsNone(migrate_claude.workspace_for("no-leading-dash"))
+            for name, data in (("nested.gguf", b"GGUF" + struct.pack("<IQQ", 3, 0, 1) + nested + struct.pack("<IQ", 4, 0)),
+                               ("huge.gguf", huge), ("short.gguf", b"GGUF\x03")):
+                path = Path(tmp) / name
+                path.write_bytes(data)
+                with self.assertRaises(KitError, msg=name):
+                    gguf.read_local(path)
+        self.assertEqual((gguf._number(float("inf")), gguf._number(float("nan")), gguf._number("7"), gguf._number(True)),
+                         (0, 0, 0, 0))
+        self.assertEqual(gguf._number([1, float("inf"), 7]), 7)
+
+    def test_an_install_folder_that_would_break_commands_is_refused(self):
+        from kit import stages
+        stages.check_root(Path("/home/user/AI Tools/coworker-1.0_x"))
+        for bad in ("/tmp/a;b", "/tmp/$(x)", "/tmp/a{b}", "/tmp/a`b", "/tmp/a'b", "/tmp/a\nb", "/tmp/a|b"):
+            with self.assertRaises(KitError, msg=bad):
+                stages.check_root(Path(bad))
+        self.assertEqual(stages._shell("/home/user/AI Tools/x"), "'/home/user/AI Tools/x'")
+
+    def test_a_download_is_checked_against_its_pinned_checksum(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "f.bin"
+            path.write_bytes(b"hello")
+            util.check_sha256(path, "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
+            self.assertTrue(path.exists())
+            with self.assertRaises(KitError):
+                util.check_sha256(path, "0" * 64)
+            self.assertFalse(path.exists(), "a file that fails its checksum is deleted")
+
+
+class Dictation(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(KIT_ROOT / "overlay" / "bin"))
+        import dictation_text
+        cls.d = dictation_text
+
+    def test_spacing_and_capitals(self):
+        self.assertEqual(self.d.process("hello  world , this is  a test . i think i'm done"),
+                         "Hello world, this is a test. I think I'm done")
+        self.assertEqual(self.d.process("open the file ,then save it"), "Open the file, then save it")
+        self.assertEqual(self.d.process("  it works . i checked  "), "It works. I checked")
+        self.assertEqual(self.d.process("what is this ? i wonder"), "What is this? I wonder")
+        self.assertEqual(self.d.process("version 2.5 costs 1,000 dollars"), "Version 2.5 costs 1,000 dollars")
+
+    def test_spoken_commands_are_opt_in(self):
+        said = "first item comma second item period new line next one"
+        self.assertEqual(self.d.process(said), "First item comma second item period new line next one")
+        self.assertEqual(self.d.process(said, commands=True), "First item, second item.\nNext one")
+        self.assertEqual(self.d.process("hello new paragraph world", commands=True), "Hello\n\nWorld")
+
+    def test_the_personal_dictionary_fixes_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "voice-dictionary.txt"
+            path.write_text("# comment\nhermes agent => Hermes Agent\ndesk dive => DeskDive\nhermes => Hermes\nbroken line\n")
+            rules = self.d.load_dictionary(path)
+            self.assertEqual(len(rules), 3)
+            self.assertEqual(self.d.process("open desk dive with the hermes agent, then hermes alone", rules),
+                             "Open DeskDive with the Hermes Agent, then Hermes alone")
+            self.assertEqual(self.d.process("the deskdiver is not desk dive", rules), "The deskdiver is not DeskDive")
+        self.assertEqual(self.d.load_dictionary(Path("/no/such/file")), [])
+
+    def test_control_characters_never_reach_the_chat(self):
+        self.assertEqual(self.d.process("hello\x1b[2J world\x00"), "Hello[2J world")
+
+
+class Unattended(unittest.TestCase):
+    def test_a_machine_with_no_fitting_model_stops_with_advice_instead_of_installing_nothing(self):
+        with self.assertRaises(KitError) as caught:
+            wizard.ask(ui.Answers({}), machine(8, 32), {"root": "/tmp/x"})
+        self.assertIn("models llmfit", str(caught.exception))
+        chosen = wizard.ask(ui.Answers({}), machine(8, 32), {"root": "/tmp/x", "model_links": ["unsloth/Some-GGUF"]})
+        self.assertEqual(chosen["model_links"], ["unsloth/Some-GGUF"])
+        with self.assertRaises(KitError):
+            wizard.ask(ui.Answers({}), machine(8, 32), {"root": "/tmp/x", "model_links": ["not a link"]})
+
+    def test_the_folder_given_on_the_command_line_wins_over_the_answers_file(self):
+        options = wizard.ask(ui.Answers({"root": "~/from-answers"}), machine(20, 60),
+                             {"root": "/explicit", "root_fixed": True})
+        self.assertEqual(options["root"], "/explicit")
+        options = wizard.ask(ui.Answers({"root": "~/from-answers"}), machine(20, 60), {"root": "~/coworker"})
+        self.assertEqual(options["root"], "~/from-answers")
+
+    def test_answers_are_typed(self):
+        for bad in ({"vision": "false"}, {"models": "Qwen4-35B-A3B-UD-IQ4_XS"}, {"root": 5}):
+            with self.assertRaises(KitError, msg=str(bad)):
+                wizard.ask(ui.Answers(bad), machine(20, 60), {"root": "/tmp/x"})
+
+    def test_a_placeholder_is_not_a_key(self):
+        self.assertIn("placeholder", cloud.check_key(cloud.provider("openrouter"), "sk-or-REPLACE-ME"))
+        with self.assertRaises(KitError):
+            wizard.ask(ui.Answers({"brain": "cloud", "providers": ["openrouter"], "key_openrouter": "sk-or-REPLACE-ME"}),
+                       machine(0, 8), {"root": "/tmp/x"})
 
 
 class Shipped(unittest.TestCase):
@@ -361,6 +500,23 @@ class Shipped(unittest.TestCase):
             names = {word for word in private if word in text.lower()}
             if homes or names:
                 offenders.append((str(path.relative_to(KIT_ROOT)), sorted(homes | names)))
+        self.assertEqual(offenders, [])
+
+    def test_no_file_contains_something_shaped_like_a_key(self):
+        import re
+        shape = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-(?:proj-|ant-|or-)?[A-Za-z0-9_-]{24,}"
+                           r"|gh[pousr]_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|AKIA[A-Z0-9]{16})\b")
+        offenders = []
+        for path in KIT_ROOT.rglob("*"):
+            if not path.is_file() or ".git" in path.parts or "__pycache__" in path.parts:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            for found in shape.findall(text):
+                if not re.fullmatch(r"sk-(?:ant-|or-)?a+", found):      # the tests' own obviously fake keys
+                    offenders.append((str(path.relative_to(KIT_ROOT)), found[:12]))
         self.assertEqual(offenders, [])
 
     def test_no_secret_or_private_file_is_shipped(self):

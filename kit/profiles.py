@@ -87,7 +87,8 @@ def estimated_entry(model: dict, hw: dict, *, moe: bool, projector_name: str | N
              "spilled": True, "preset": preset,
              "capabilities": {"tools": None, "vision": None},
              "cache": {"prefix_reuse": True, "slot_save": False, "lmcache": False},
-             "evidence": {"estimated": True, "note": "not measured on this machine; run `kit doctor --models`"}}
+             "evidence": {"estimated": True, "note": "not measured on this machine; `kit doctor --live` loads the "
+                                                    "default model and checks that it answers"}}
     if projector_name:
         entry["projector"] = projector_name
     return entry
@@ -116,7 +117,7 @@ def build(hw: dict, engine: dict, installed: list[dict], folder: Path | None = N
                 item, hw, moe=item["moe"], projector_name=item.get("projector_name"),
                 native=item.get("native_context", 0), larger_than_ram=item.get("larger_than_ram", False))
     arena = measured.get("router_env") or {
-        # Half of RAM, capped, for Tandem's pinned expert arena.
+        # A fifth of RAM, between 2 and 12 GiB, for Tandem's pinned expert arena.
         "LLAMA_MOE_ARENA_RESERVE_MIB": str(min(12288, max(2048, int(hw.get("ram_bytes", 0) / GIB * 1024 / 5)))),
         "LLAMA_MOE_TUNE_FILE": "0"}
     gpu = hw.get("gpu") or {}

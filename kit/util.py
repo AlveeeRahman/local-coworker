@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -36,6 +39,21 @@ def human(nbytes: float) -> str:
             return f"{nbytes:.1f} {unit}" if unit != "B" else f"{int(nbytes)} B"
         nbytes /= 1000
     return f"{nbytes:.1f} GB"
+
+
+_UNSAFE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+
+
+def safe_text(value, limit: int = 300) -> str:
+    """A string from the network or a file, made safe to print.
+
+    Model names, repository names and file metadata are not ours. Printed raw,
+    an escape sequence in one could move the cursor, recolour or retitle the
+    terminal, or hide what a prompt is really asking. Control characters and
+    the Unicode direction overrides are replaced, and the text is capped.
+    """
+    text = _UNSAFE.sub("?", str(value)).replace("\n", " ")
+    return text if len(text) <= limit else text[: limit - 1] + "\u2026"
 
 
 def say(text: str = "") -> None:
@@ -65,7 +83,18 @@ class Runner:
             with self.log.open("a", encoding="utf-8") as handle:
                 handle.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {line}\n")
 
-    def run(self, argv, *, cwd=None, env=None, check=True, capture=False, stdin=None, quiet=False):
+    def note(self, text: str) -> None:
+        """Write a line to the log without printing it."""
+        if self.log is not None and not self.dry_run:
+            try:
+                self.log.parent.mkdir(parents=True, exist_ok=True)
+                with self.log.open("a", encoding="utf-8") as handle:
+                    handle.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
+            except OSError:
+                pass
+
+    def run(self, argv, *, cwd=None, env=None, check=True, capture=False, stdin=None, quiet=False,
+            timeout: float | None = None):
         """Run ``argv``. Returns a CompletedProcess, or None in a dry run."""
         argv = [str(part) for part in argv]
         line = " ".join(shlex.quote(part) for part in argv) + (f"   (in {cwd})" if cwd else "")
@@ -76,12 +105,21 @@ class Runner:
         if not quiet:
             say(f"  $ {line}")
         full_env = dict(os.environ, **(env or {}))
-        done = subprocess.run(argv, cwd=cwd, env=full_env, input=stdin, text=True,
-                              stdout=subprocess.PIPE if capture else None,
-                              stderr=subprocess.STDOUT if capture else None)
-        if check and done.returncode != 0:
-            detail = f"\n{done.stdout[-2000:]}" if capture and done.stdout else ""
-            raise KitError(f"command failed ({done.returncode}): {line}{detail}")
+        try:
+            done = subprocess.run(argv, cwd=cwd, env=full_env, input=stdin, text=True, timeout=timeout,
+                                  stdout=subprocess.PIPE if capture else None,
+                                  stderr=subprocess.STDOUT if capture else None)
+        except FileNotFoundError as error:
+            self.note(f"failed: {argv[0]} is not installed")
+            raise KitError(f"{argv[0]} is not installed or not on PATH") from error
+        except subprocess.TimeoutExpired as error:
+            self.note(f"failed: no answer in {timeout:.0f} s: {line}")
+            raise KitError(f"no answer in {timeout:.0f} s from: {line}") from error
+        if done.returncode != 0:
+            tail = (done.stdout or "")[-2000:] if capture else ""
+            self.note(f"exit {done.returncode}: {line}" + (f"\n{tail}" if tail else ""))
+            if check:
+                raise KitError(f"command failed ({done.returncode}): {line}" + (f"\n{tail}" if tail else ""))
         return done
 
     def write(self, path: Path, text: str, mode: int | None = None) -> None:
@@ -142,22 +180,77 @@ def output(argv, timeout: float = 20) -> str:
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
-def http_json(url: str, token: str | None = None, timeout: float = 30):
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+class _SafeRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow redirects without leaking credentials.
+
+    The standard handler copies every header to the new request, so a token
+    meant for one host would be sent to whatever host a redirect names, and
+    over plain http if the redirect asks for it. Here a redirect must stay on
+    https, and the Authorization header is dropped when the host changes.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urlparse(newurl)
+        if target.scheme != "https":
+            raise urllib.error.HTTPError(newurl, code, "refusing a redirect that leaves https", headers, fp)
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and target.hostname != urllib.parse.urlparse(req.full_url).hostname:
+            for store in (new.headers, new.unredirected_hdrs):
+                store.pop("Authorization", None)
+        return new
+
+
+_OPENER = urllib.request.build_opener(_SafeRedirects)
+
+
+def open_url(url: str, *, token: str | None = None, headers: dict | None = None, timeout: float = 60):
+    """Open an https URL with the kit's redirect rules. The caller closes the reply."""
+    if urllib.parse.urlparse(url).scheme != "https":
+        raise KitError(f"refusing a non-https address: {safe_text(url)}")
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
     if token:
         request.add_header("Authorization", f"Bearer {token}")
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as reply:
-            return json.loads(reply.read().decode("utf-8"))
-    except urllib.error.HTTPError as error:
+    return _OPENER.open(request, timeout=timeout)
+
+
+def _http_error(url: str, error: Exception) -> KitError:
+    if isinstance(error, urllib.error.HTTPError):
         if error.code in (401, 403):
-            raise KitError(f"{url} needs a Hugging Face token with access to this model "
-                           "(set HF_TOKEN, and accept the model's terms on its page).") from error
+            return KitError(f"{url} needs a Hugging Face token with access to this model "
+                            "(set HF_TOKEN, and accept the model's terms on its page).")
         if error.code == 404:
-            raise KitError(f"not found: {url}") from error
-        raise KitError(f"{url} answered HTTP {error.code}") from error
-    except (urllib.error.URLError, TimeoutError, OSError) as error:
-        raise KitError(f"could not reach {url}: {error}") from error
+            return KitError(f"not found: {url}")
+        return KitError(f"{url} answered HTTP {error.code}")
+    return KitError(f"could not reach {url}: {error}")
+
+
+MAX_JSON_BYTES = 32 << 20
+MAX_PAGES = 50
+
+
+def http_json(url: str, token: str | None = None, timeout: float = 30):
+    """One JSON document. Lists that the server splits into pages are joined."""
+    pages, combined = 0, None
+    while url:
+        pages += 1
+        try:
+            with open_url(url, token=token, timeout=timeout) as reply:
+                raw = reply.read(MAX_JSON_BYTES + 1)
+                link = reply.headers.get("Link", "")
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as error:
+            raise _http_error(url, error) from error
+        if len(raw) > MAX_JSON_BYTES:
+            raise KitError(f"{url} sent more than {MAX_JSON_BYTES >> 20} MB of JSON; refusing it")
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError) as error:
+            raise KitError(f"{url} did not answer with JSON") from error
+        following = re.search(r'<([^>]+)>\s*;\s*rel="next"', link)
+        if not isinstance(data, list) or (combined is None and not following):
+            return data
+        combined = (combined or []) + data
+        url = following.group(1) if following and pages < MAX_PAGES else ""
+    return combined
 
 
 def sha256_file(path: Path) -> str:
@@ -168,48 +261,73 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def check_sha256(path: Path, expected: str | None) -> None:
+    """Refuse a file whose contents are not the pinned ones. It is deleted, so a rerun fetches it again."""
+    if not expected:
+        return
+    actual = sha256_file(path)
+    if actual != expected.lower():
+        path.unlink()
+        raise KitError(f"{path.name} does not match its pinned checksum (got {actual[:16]}..., "
+                       f"expected {expected[:16]}...). The file was deleted. Run the command again; "
+                       "if it fails twice, do not use this model and report it.")
+
+
 def download(url: str, target: Path, *, size: int | None = None, token: str | None = None,
-             progress=None, chunk: int = 1 << 20) -> None:
-    """Download with resume. A complete file of the expected size is left alone."""
+             progress=None, chunk: int = 1 << 20, sha256: str | None = None) -> None:
+    """Download with resume, then verify. A complete file of the expected size is left alone.
+
+    Any network or disk failure becomes a KitError that says to run again: the
+    partial file is kept and the next run continues from it.
+    """
     target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + ".part")
+    for path in (target, part):
+        if path.is_symlink():
+            # Never write through a link someone else may have planted in the folder.
+            path.unlink()
     if target.exists() and size is not None and target.stat().st_size == size:
         return
-    part = target.with_name(target.name + ".part")
     have = part.stat().st_size if part.exists() else 0
     if size is not None and have > size:
         part.unlink()
         have = 0
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    if token:
-        request.add_header("Authorization", f"Bearer {token}")
-    if have:
-        request.add_header("Range", f"bytes={have}-")
     try:
-        reply = urllib.request.urlopen(request, timeout=60)
+        reply = open_url(url, token=token, headers={"Range": f"bytes={have}-"} if have else None)
     except urllib.error.HTTPError as error:
         if error.code == 416 and size is not None and have == size:
+            check_sha256(part, sha256)
             os.replace(part, target)
             return
-        if error.code in (401, 403):
-            raise KitError(f"{url} needs a Hugging Face token with access to this model.") from error
-        raise KitError(f"download failed with HTTP {error.code}: {url}") from error
-    except (urllib.error.URLError, TimeoutError, OSError) as error:
-        raise KitError(f"download failed: {url}: {error}") from error
-    with reply:
-        if have and reply.status != 206:
-            have = 0  # the server ignored the range: start again
-        mode = "ab" if have else "wb"
-        with open(part, mode) as handle:
-            done = have
-            while True:
-                block = reply.read(chunk)
-                if not block:
-                    break
-                handle.write(block)
-                done += len(block)
-                if progress:
-                    progress(done, size)
+        raise _http_error(url, error) from error
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as error:
+        raise KitError(f"download failed: {url}: {error}. Run the command again to resume.") from error
+    try:
+        with reply:
+            if have and reply.status != 206:
+                have = 0  # the server ignored the range: start again
+            flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | (os.O_APPEND if have else os.O_TRUNC)
+            with os.fdopen(os.open(part, flags, 0o644), "ab" if have else "wb") as handle:
+                done = have
+                while True:
+                    block = reply.read(chunk)
+                    if not block:
+                        break
+                    done += len(block)
+                    if size is not None and done > size:
+                        raise KitError(f"{target.name}: the server sent more than the expected {size} bytes. "
+                                       "Stopped; the partial file was removed.")
+                    handle.write(block)
+                    if progress:
+                        progress(done, size)
+    except KitError:
+        part.unlink(missing_ok=True)
+        raise
+    except (http.client.HTTPException, TimeoutError, OSError) as error:
+        raise KitError(f"{target.name}: the download stopped ({error}). Run the command again to resume "
+                       "from where it stopped.") from error
     final = part.stat().st_size
     if size is not None and final != size:
         raise KitError(f"{target.name}: got {final} bytes, expected {size}. Run the command again to resume.")
+    check_sha256(part, sha256)
     os.replace(part, target)

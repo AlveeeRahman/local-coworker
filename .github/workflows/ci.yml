@@ -1,0 +1,93 @@
+name: ci
+
+# What a contributor should run before a push, on every supported Python:
+# the unit tests, a syntax check of every shell script, a dry run of the
+# installer through each way of asking questions, and the full-screen
+# interface driven through a pseudo-terminal.
+#
+# The install job then does what no dry run can: it installs for real on a
+# machine that has never seen the project. A hosted runner has no GPU, so it
+# installs the agent with a cloud key and no local model, adds the speech
+# recogniser, and runs `kit doctor`.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Shell syntax
+        run: |
+          for script in install.sh kit.sh overlay/bin/engineering-loop overlay/bin/project-brain \
+                        overlay/bin/deskdive-local overlay/checks/speed/browser-task.sh; do
+            bash -n "$script"
+          done
+      - name: Python compiles
+        run: python -m compileall -q kit overlay tests
+      - name: Dry run, no questions
+        run: KIT_PYTHON=python ./install.sh --yes --dry-run --no-tandem --root "$RUNNER_TEMP/dry"
+      - name: Dry run changed nothing
+        run: test ! -e "$RUNNER_TEMP/dry" && test ! -e "$HOME/.config/local-coworker"
+      - name: Full-screen interface through a pseudo-terminal
+        if: matrix.python == '3.12'
+        run: KIT_PYTHON=python python tests/drive_tui.py
+
+  install:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Answers for a machine with no GPU
+        run: |
+          # A key of the right shape made up on the spot: nothing is sent to any provider.
+          key="sk-or-v1-$(openssl rand -hex 24)"
+          umask 077
+          cat > "$RUNNER_TEMP/answers.json" <<JSON
+          {"brain": "cloud", "providers": ["openrouter"], "key_openrouter": "$key",
+           "components": ["memory"]}
+          JSON
+      - name: Install
+        run: ./install.sh --answers "$RUNNER_TEMP/answers.json" --root "$RUNNER_TEMP/coworker" --no-links
+      - name: The key is private and nowhere else
+        run: |
+          test "$(stat -c %a "$RUNNER_TEMP/coworker/.env")" = 600
+          ! grep -r "sk-or-v1-" "$RUNNER_TEMP/coworker/logs" "$RUNNER_TEMP/coworker/kit-state.json" "$RUNNER_TEMP/coworker/config.yaml"
+      - name: Doctor
+        run: ./kit.sh doctor --root "$RUNNER_TEMP/coworker" --ui none
+      - name: The agent starts
+        run: '"$RUNNER_TEMP/coworker/bin/coworker" --version'
+      - name: Running the install again changes nothing and still passes
+        run: |
+          ./install.sh --answers "$RUNNER_TEMP/answers.json" --root "$RUNNER_TEMP/coworker" --no-links
+          ./kit.sh doctor --root "$RUNNER_TEMP/coworker" --ui none
+      - name: Add voice typing (hash-locked packages, checksum-pinned model)
+        run: ./kit.sh add listen --root "$RUNNER_TEMP/coworker" --ui none
+      - name: Install log
+        if: always()
+        run: tail -n 200 "$RUNNER_TEMP/coworker/logs/kit.log" || true

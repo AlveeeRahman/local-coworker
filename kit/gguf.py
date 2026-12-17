@@ -7,12 +7,13 @@ HTTP the header is fetched with Range requests, so nothing is downloaded.
 
 from __future__ import annotations
 
+import http.client
+import math
 import struct
 import urllib.error
-import urllib.request
 from pathlib import Path
 
-from .util import KitError, USER_AGENT
+from .util import KitError, open_url
 
 MAGIC = b"GGUF"
 _SCALARS = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
@@ -20,6 +21,8 @@ STRING, ARRAY = 8, 9
 # Arrays this long are vocabularies and merges. Their values are skipped, not kept.
 KEEP_ARRAY = 64
 MAX_HEADER = 96 << 20
+MAX_DEPTH = 4          # arrays of arrays: real files use one level
+MAX_PAIRS = 100_000
 
 
 class _Source:
@@ -47,7 +50,9 @@ class _Source:
         self.read(count)
 
 
-def _value(src: _Source, kind: int, keep: bool = True):
+def _value(src: _Source, kind: int, keep: bool = True, depth: int = 0):
+    if depth > MAX_DEPTH:
+        raise KitError("GGUF header nests arrays too deeply; refusing it")
     if kind in _SCALARS:
         fmt = _SCALARS[kind]
         return struct.unpack(fmt, src.read(struct.calcsize(fmt)))[0]
@@ -61,7 +66,7 @@ def _value(src: _Source, kind: int, keep: bool = True):
         if inner in _SCALARS and not keep_items:
             src.skip(struct.calcsize(_SCALARS[inner]) * count)
             return None
-        items = [_value(src, inner, keep_items) for _ in range(count)]
+        items = [_value(src, inner, keep_items, depth + 1) for _ in range(count)]
         return items if keep_items else None
     raise KitError(f"unknown GGUF value type {kind}")
 
@@ -72,6 +77,8 @@ def _parse(src: _Source) -> dict:
     version, _tensors, pairs = struct.unpack("<IQQ", src.read(20))
     if version < 2:
         raise KitError(f"GGUF version {version} is too old")
+    if pairs > MAX_PAIRS:
+        raise KitError("GGUF header claims an absurd number of entries; refusing it")
     meta = {}
     for _ in range(pairs):
         key = _value(src, STRING)
@@ -82,38 +89,57 @@ def _parse(src: _Source) -> dict:
     return meta
 
 
-def read_local(path: Path) -> dict:
-    with open(path, "rb") as handle:
-        def fetch(offset: int, count: int) -> bytes:
-            handle.seek(offset)
-            return handle.read(count)
+# A header is untrusted input. Whatever goes wrong while reading one is reported the same way.
+_BAD = (struct.error, RecursionError, ValueError, OverflowError, MemoryError, UnicodeError, TypeError)
+
+
+def _guarded(fetch, what: str) -> dict:
+    try:
         return _parse(_Source(fetch))
+    except _BAD as error:
+        raise KitError(f"{what} is not a readable GGUF file ({type(error).__name__})") from error
+
+
+def read_local(path: Path) -> dict:
+    try:
+        with open(path, "rb") as handle:
+            def fetch(offset: int, count: int) -> bytes:
+                handle.seek(offset)
+                return handle.read(count)
+            return _guarded(fetch, path.name)
+    except OSError as error:
+        raise KitError(f"cannot read {path}: {error}") from error
 
 
 def read_remote(url: str, token: str | None = None) -> dict:
     def fetch(offset: int, count: int) -> bytes:
-        request = urllib.request.Request(url, headers={
-            "User-Agent": USER_AGENT, "Range": f"bytes={offset}-{offset + count - 1}"})
-        if token:
-            request.add_header("Authorization", f"Bearer {token}")
         try:
-            with urllib.request.urlopen(request, timeout=60) as reply:
-                return reply.read()
+            with open_url(url, token=token, headers={"Range": f"bytes={offset}-{offset + count - 1}"}) as reply:
+                if reply.status != 206:
+                    # A server that ignores Range would stream the whole model. Do not read it.
+                    raise KitError(f"{url} does not support partial reads, so its header cannot be inspected")
+                return reply.read(count)
         except urllib.error.HTTPError as error:
             raise KitError(f"could not read the header of {url}: HTTP {error.code}") from error
-        except (urllib.error.URLError, TimeoutError, OSError) as error:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as error:
             raise KitError(f"could not read the header of {url}: {error}") from error
-    return _parse(_Source(fetch))
+    return _guarded(fetch, url.rsplit("/", 1)[-1])
 
 
 def _number(value, default: int = 0) -> int:
     """A count from a metadata value. Some models store one number per layer."""
+    def whole(item) -> int | None:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            return None
+        if isinstance(item, float) and not math.isfinite(item):
+            return None
+        return int(item) if abs(item) < 1 << 62 else None
+
     if isinstance(value, (list, tuple)):
-        numbers = [int(item) for item in value if isinstance(item, (int, float)) and not isinstance(item, bool)]
+        numbers = [number for number in map(whole, value) if number is not None]
         return max(numbers) if numbers else default
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return default
-    return int(value)
+    number = whole(value)
+    return default if number is None else number
 
 
 def profile(meta: dict) -> dict:

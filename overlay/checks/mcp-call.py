@@ -19,14 +19,18 @@ import base64
 import json
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 
 class Server:
     def __init__(self, command: list[str]):
+        # The server's diagnostics go to a file, not a pipe: an unread pipe fills at 64 KB and
+        # the server then blocks forever on its next log line.
+        self.errors = tempfile.TemporaryFile()
         self.process = subprocess.Popen(
-            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.errors)
         self.next_id = 0
 
     def request(self, method: str, params: dict) -> dict:
@@ -35,7 +39,8 @@ class Server:
         while True:
             line = self.process.stdout.readline()
             if not line:
-                stderr = self.process.stderr.read().decode(errors="replace")[-600:]
+                self.errors.seek(0)
+                stderr = self.errors.read().decode(errors="replace")[-600:]
                 raise SystemExit(f"server closed the connection during {method}\n{stderr}")
             message = json.loads(line)
             if message.get("id") == self.next_id:

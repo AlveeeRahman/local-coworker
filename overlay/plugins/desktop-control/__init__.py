@@ -100,8 +100,6 @@ def _json_objects(raw: object) -> list[dict]:
                     return
 
     walk(raw)
-    if isinstance(raw, str):
-        walk(raw)
     return found
 
 

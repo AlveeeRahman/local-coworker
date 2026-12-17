@@ -47,8 +47,22 @@ class Context:
     # ---- state ------------------------------------------------------------
     def state(self) -> dict:
         try:
-            return json.loads(self.state_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            data = json.loads(self.state_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                data.setdefault("components", {})
+                data.setdefault("models", {})
+                return data
+            raise ValueError("not an object")
+        except OSError:
+            return {"components": {}, "models": {}}
+        except ValueError:
+            # Keep the damaged file: the next write must not erase the only record of what is installed.
+            damaged = self.state_file.with_name(self.state_file.name + ".damaged")
+            if not self.runner.dry_run:
+                os.replace(self.state_file, damaged)
+            from .util import warn
+            warn(f"{self.state_file.name} could not be read and was set aside as {damaged.name}. "
+                 "Run `kit adopt` to rebuild the record of what is installed.")
             return {"components": {}, "models": {}}
 
     def save_state(self, state: dict) -> None:
@@ -99,6 +113,14 @@ class Context:
             return str(found[-1])
         from .util import which
         return which(name)
+
+    def uv(self) -> str | None:
+        """Hermes ships uv; fall back to one on PATH."""
+        found = sorted((self.root / "tools").glob("uv-*/uv"))
+        if found:
+            return str(found[-1])
+        from .util import which
+        return which("uv")
 
     def token(self) -> str | None:
         from .cloud import read_env

@@ -141,8 +141,6 @@ def scan(install_root: Path | None = None) -> dict:
             "whiptail": "yes" if which("whiptail") else "", "gcc": _version(["gcc", "--version"]),
         },
         "browsers": _browsers(),
-        "sudo_without_password": bool(output(["sudo", "-n", "true"]) == "" and
-                                      os.system("sudo -n true >/dev/null 2>&1") == 0),
     }
 
 
