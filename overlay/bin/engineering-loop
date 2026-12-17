@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+  printf '%s\n' 'Usage: engineering-loop TASK.md VERIFY_COMMAND [ARG ...]'
+  printf '%s\n' 'Run from the target git worktree. The verifier must fail until the task is done.'
+  exit 0
+fi
+if (( $# < 2 )) || [[ ! -r $1 || ! -f $1 || ! -s $1 ]]; then
+  printf '%s\n' 'Usage: engineering-loop TASK.md VERIFY_COMMAND [ARG ...]' >&2
+  exit 2
+fi
+
+task_file=$(realpath -- "$1")
+shift
+command -v -- "$1" >/dev/null || { printf 'Verifier not found: %s\n' "$1" >&2; exit 2; }
+repo=$(git rev-parse --show-toplevel)
+home=$(cd -- "$(dirname -- "$(realpath -- "$0")")/.." && pwd -P)
+umask 077
+mkdir -p "$home/logs/engineering-loops"
+run=$(mktemp -d "$home/logs/engineering-loops/run.XXXXXX")
+cp -- "$task_file" "$run/task.md"
+printf 'Worktree: %s\nRun log: %s\n' "$repo" "$run"
+
+verify() {
+  local status=0
+  timeout -k 10s 5m "$@" > "$check_log" 2>&1 || status=$?
+  if (( status == 0 )); then
+    printf 'Verification passed: %s\n' "$check_log"
+    return 0
+  fi
+  if (( status >= 124 )); then
+    printf 'Verifier could not complete (exit %d): %s\n' "$status" "$check_log" >&2
+    exit "$status"
+  fi
+  printf 'Verification failed (exit %d): %s\n' "$status" "$check_log"
+  return 1
+}
+
+check_log="$run/check-0.log"
+verify "$@" && exit 0
+for attempt in 1 2 3; do
+  printf 'Hermes pass %d/3\n' "$attempt"
+  prompt="Use the engineering-loop skill. The task brief is $run/task.md. The latest failing verification output is $check_log; inspect the relevant lines. Work in the current repository directory. Implement the smallest correction, preserve the acceptance check and existing work, and summarize the result. The enclosing runner reruns verification independently. Work only on this software task; do not commit, push or deploy. For multi-pass work, leave a brief handoff at $run/progress.md and read it on later passes if it exists."
+  timeout -k 15s 10m "$home/bin/coworker" -t file,terminal,browser -z "$prompt" 2>&1 | tee "$run/pass-$attempt.log"
+  check_log="$run/check-$attempt.log"
+  verify "$@" && exit 0
+done
+printf 'Stopped after three passes. Review the diff and %s\n' "$run" >&2
+exit 1

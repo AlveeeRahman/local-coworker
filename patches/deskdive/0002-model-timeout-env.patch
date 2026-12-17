@@ -1,0 +1,22 @@
+diff --git a/src/control/mod.rs b/src/control/mod.rs
+index fc45aeb..cfe8e33 100644
+--- a/src/control/mod.rs
++++ b/src/control/mod.rs
+@@ -203,7 +203,16 @@ impl Default for ControlConfig {
+             deadband_px: 6.,
+             double_escape_window: Duration::from_millis(400),
+             review_timeout: Duration::from_secs(10),
+-            model_timeout: Duration::from_secs(60),
++            // One typed or spoken command must finish inside this window. Sixty
++            // seconds suits hosted models. A local model that decodes at 15
++            // tokens per second needs longer, so the launcher may raise it.
++            model_timeout: Duration::from_secs(
++                std::env::var("DESKDIVE_MODEL_TIMEOUT_SECS")
++                    .ok()
++                    .and_then(|secs| secs.parse().ok())
++                    .filter(|secs| *secs > 0)
++                    .unwrap_or(60),
++            ),
+             capture: CaptureRequest::default(),
+             hud_handoff: false,
+         }

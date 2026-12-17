@@ -1,0 +1,33 @@
+{
+  "hermes-agent": {
+    "repo": "https://github.com/NousResearch/hermes-agent.git",
+    "commit": "3158e0779add50282a6fa69e16e4eb2a26a9a623",
+    "version": "1.0.4",
+    "installer_url": "https://raw.githubusercontent.com/NousResearch/hermes-agent/3158e0779add50282a6fa69e16e4eb2a26a9a623/scripts/install.sh",
+    "installer_sha256": "834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39",
+    "patches": ["0001-local-engine-and-launch-profiles.patch"]
+  },
+  "tandem.cpp": {
+    "repo": "https://github.com/ewhacc/tandem.cpp.git",
+    "commit": "8a4d3518991f087e087a18d7a988af05f3be41bc",
+    "version": "v0.7.2",
+    "engine_tag": "b13042",
+    "patches": ["0002-scaled-expert-chunk-skip.patch"],
+    "patches_cuda_before_13": ["0001-cuda12-copy-fallback.patch"],
+    "cmake": ["-DCMAKE_BUILD_TYPE=Release", "-DGGML_CUDA=ON", "-DBUILD_SHARED_LIBS=ON", "-DGGML_BACKEND_DL=OFF", "-DLLAMA_CURL=OFF"]
+  },
+  "deskdive": {
+    "repo": "https://github.com/lymvista/DeskDive.git",
+    "commit": "d9821f97df0e28b7ef536a6d50e970fca7399726",
+    "version": "0.2.0",
+    "min_cargo": "1.89",
+    "patches": ["0001-mcp-hud-handoff.patch", "0002-model-timeout-env.patch", "0003-mcp-host-session.patch"]
+  },
+  "playwright-mcp": {"npm": "@playwright/mcp", "version": "0.0.87"},
+  "ponytail": {"repo": "https://github.com/DietrichGebert/ponytail.git", "commit": "4b36f09c2754e7663f93afe1ee8b79b684e59356", "version": "v5.4.0"},
+  "superpowers": {"repo": "https://github.com/obra/superpowers.git", "tag": "v7.1.0", "commit": "522986dabe61efd8bee711a6ffe30df679cf6195"},
+  "humanizer": {"repo": "https://github.com/blader/humanizer.git", "tag": "v5.0.0", "commit": "a7d8ee075f06e624024beac0d4485b179a5e16ab"},
+  "caveman": {"repo": "https://github.com/JuliusBrussee/caveman.git", "tag": "v5.1.0", "commit": "35c0b3066f039a5e49f07faec2585270da15e37f"},
+  "hermes-plugins": ["advanced-delegation", "obsidian"],
+  "qwen-tts": {"pypi": "qwen-tts==0.1.1", "python": "3.12", "extra": ["torch==2.15.0", "transformers==4.57.3", "soundfile==0.14.0"], "weights": "Qwen/Qwen3-TTS-12Hz-1.7B-Base"}
+}

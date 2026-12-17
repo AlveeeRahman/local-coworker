@@ -1,0 +1,144 @@
+"""Read the metadata at the start of a GGUF file, locally or over HTTP.
+
+Only the header is needed to price a model: layer count, embedding width,
+attention heads, native context and whether it is a mixture of experts. Over
+HTTP the header is fetched with Range requests, so nothing is downloaded.
+"""
+
+from __future__ import annotations
+
+import struct
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from .util import KitError, USER_AGENT
+
+MAGIC = b"GGUF"
+_SCALARS = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
+STRING, ARRAY = 8, 9
+# Arrays this long are vocabularies and merges. Their values are skipped, not kept.
+KEEP_ARRAY = 64
+MAX_HEADER = 96 << 20
+
+
+class _Source:
+    """Sequential reader over a growing prefix of the file."""
+
+    def __init__(self, fetch):
+        self._fetch = fetch
+        self._data = b""
+        self._pos = 0
+
+    def read(self, count: int) -> bytes:
+        end = self._pos + count
+        if end > MAX_HEADER:
+            raise KitError("GGUF header is larger than 96 MB; cannot price this file")
+        while len(self._data) < end:
+            more = self._fetch(len(self._data), max(4 << 20, end - len(self._data)))
+            if not more:
+                raise KitError("GGUF file ends inside its header")
+            self._data += more
+        chunk = self._data[self._pos:end]
+        self._pos = end
+        return chunk
+
+    def skip(self, count: int) -> None:
+        self.read(count)
+
+
+def _value(src: _Source, kind: int, keep: bool = True):
+    if kind in _SCALARS:
+        fmt = _SCALARS[kind]
+        return struct.unpack(fmt, src.read(struct.calcsize(fmt)))[0]
+    if kind == STRING:
+        length = struct.unpack("<Q", src.read(8))[0]
+        raw = src.read(length)
+        return raw.decode("utf-8", "replace") if keep else None
+    if kind == ARRAY:
+        inner, count = struct.unpack("<IQ", src.read(12))
+        keep_items = keep and count <= KEEP_ARRAY
+        if inner in _SCALARS and not keep_items:
+            src.skip(struct.calcsize(_SCALARS[inner]) * count)
+            return None
+        items = [_value(src, inner, keep_items) for _ in range(count)]
+        return items if keep_items else None
+    raise KitError(f"unknown GGUF value type {kind}")
+
+
+def _parse(src: _Source) -> dict:
+    if src.read(4) != MAGIC:
+        raise KitError("not a GGUF file")
+    version, _tensors, pairs = struct.unpack("<IQQ", src.read(20))
+    if version < 2:
+        raise KitError(f"GGUF version {version} is too old")
+    meta = {}
+    for _ in range(pairs):
+        key = _value(src, STRING)
+        kind = struct.unpack("<I", src.read(4))[0]
+        value = _value(src, kind)
+        if value is not None:
+            meta[key] = value
+    return meta
+
+
+def read_local(path: Path) -> dict:
+    with open(path, "rb") as handle:
+        def fetch(offset: int, count: int) -> bytes:
+            handle.seek(offset)
+            return handle.read(count)
+        return _parse(_Source(fetch))
+
+
+def read_remote(url: str, token: str | None = None) -> dict:
+    def fetch(offset: int, count: int) -> bytes:
+        request = urllib.request.Request(url, headers={
+            "User-Agent": USER_AGENT, "Range": f"bytes={offset}-{offset + count - 1}"})
+        if token:
+            request.add_header("Authorization", f"Bearer {token}")
+        try:
+            with urllib.request.urlopen(request, timeout=60) as reply:
+                return reply.read()
+        except urllib.error.HTTPError as error:
+            raise KitError(f"could not read the header of {url}: HTTP {error.code}") from error
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            raise KitError(f"could not read the header of {url}: {error}") from error
+    return _parse(_Source(fetch))
+
+
+def _number(value, default: int = 0) -> int:
+    """A count from a metadata value. Some models store one number per layer."""
+    if isinstance(value, (list, tuple)):
+        numbers = [int(item) for item in value if isinstance(item, (int, float)) and not isinstance(item, bool)]
+        return max(numbers) if numbers else default
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    return int(value)
+
+
+def profile(meta: dict) -> dict:
+    """The numbers a fit estimate needs, from raw metadata. Missing values are 0."""
+    arch = str(meta.get("general.architecture", ""))
+
+    def field(name):
+        return _number(meta.get(f"{arch}.{name}"))
+
+    layers = field("block_count")
+    width = field("embedding_length")
+    heads = field("attention.head_count") or 1
+    kv_heads = field("attention.head_count_kv") or heads
+    key_len = field("attention.key_length") or (width // heads if heads else 0)
+    value_len = field("attention.value_length") or key_len
+    return {
+        "architecture": arch,
+        "name": str(meta.get("general.name", "")),
+        "layers": layers, "width": width, "kv_heads": kv_heads,
+        "key_length": key_len, "value_length": value_len,
+        "native_context": field("context_length"),
+        "experts": field("expert_count"),
+        "experts_used": field("expert_used_count"),
+        "file_type": meta.get("general.file_type"),
+        "split_count": _number(meta.get("split.count")),
+        "has_chat_template": "tokenizer.chat_template" in meta,
+        "parameters": _number(meta.get("general.parameter_count")),
+    }

@@ -1,0 +1,405 @@
+"""Unit tests for the parts of the kit that need no network, GPU or install."""
+
+import json
+import os
+import stat
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from kit import catalog, cloud, config_merge, fit, gguf, hf, llmfit, profiles, ui, wizard  # noqa: E402
+from kit.util import KIT_ROOT, KitError, Runner, load_json  # noqa: E402
+
+GIB = 1 << 30
+
+
+def machine(vram_gib, ram_gib, *, disk_gb=600, nvidia=True, tools=True):
+    gpu = {"vendor": "nvidia" if nvidia else "amd", "name": "Test GPU", "vram_mib": vram_gib * 1024,
+           "used_mib": 0, "driver": "1"} if vram_gib else None
+    have = {"cmake": "3.28", "nvcc": "12.8", "gcc": "13", "git": "2"} if tools else {}
+    return {"gpu": gpu, "gpus": [gpu] if gpu else [], "vram_mib": vram_gib * 1024, "ram_bytes": ram_gib * GIB,
+            "disk_free_bytes": disk_gb * 10**9, "toolkit_cuda": "12.8", "driver_cuda": "12.8", "display": "x11",
+            "tools": have, "cores": 16, "browsers": [], "disk_path": "/", "distro": "Test", "arch": "x86_64",
+            "glibc": "2.39"}
+
+
+class Links(unittest.TestCase):
+    def test_forms_people_paste(self):
+        cases = {
+            "unsloth/Qwen4-35B-A3B-GGUF": ("unsloth/Qwen4-35B-A3B-GGUF", "main", "", ""),
+            "hf.co/unsloth/Qwen3.8-27B-GGUF:q4_k_m": ("unsloth/Qwen3.8-27B-GGUF", "main", "", "Q4_K_M"),
+            "https://huggingface.co/a/b/tree/main/UD-IQ3_XXS": ("a/b", "main", "UD-IQ3_XXS", ""),
+            "https://huggingface.co/a/b/blob/abc123/dir/m.gguf?download=true": ("a/b", "abc123", "dir/m.gguf", ""),
+            "https://huggingface.co/a/b/resolve/main/m%20x.gguf": ("a/b", "main", "m x.gguf", ""),
+            "  'a/b'  ": ("a/b", "main", "", ""),
+        }
+        for text, (repo, revision, path, quant) in cases.items():
+            link = hf.parse_link(text)
+            self.assertEqual((link.repo, link.revision, link.path, link.quant), (repo, revision, path, quant), text)
+
+    def test_what_is_refused(self):
+        for text in ("", "justaname", "https://example.com/a/b", "https://huggingface.co/datasets/a/b",
+                     "https://huggingface.co/spaces/a/b", "https://huggingface.co/a/b/settings",
+                     "a/b c", "https://huggingface.co/a"):
+            with self.assertRaises(KitError, msg=text):
+                hf.parse_link(text)
+
+    def test_quantisation_names(self):
+        for path, want in {"Qwen3.8-27B-UD-Q4_K_M.gguf": "UD-Q4_K_M", "x/y-UD-IQ4_XS-00001-of-00002.gguf": "UD-IQ4_XS",
+                           "model.Q5_K_S.gguf": "Q5_K_S", "mmproj-BF16.gguf": "BF16", "m-f16.gguf": "F16",
+                           "plain.gguf": ""}.items():
+            self.assertEqual(hf.quant_of(path), want, path)
+
+
+class Groups(unittest.TestCase):
+    TREE = [
+        {"path": "README.md", "bytes": 10},
+        {"path": "m-Q4_K_M.gguf", "bytes": 16 * 10**9},
+        {"path": "m-Q8_0.gguf", "bytes": 30 * 10**9},
+        {"path": "mmproj-BF16.gguf", "bytes": 9 * 10**8},
+        {"path": "mmproj-Q8_0.gguf", "bytes": 5 * 10**8},
+        {"path": "mtp-m-Q8_0.gguf", "bytes": 2 * 10**9},
+        {"path": "big/m-IQ3-00002-of-00002.gguf", "bytes": 40 * 10**9},
+        {"path": "big/m-IQ3-00001-of-00002.gguf", "bytes": 10**7},
+        {"path": "half/m-Q2_K-00001-of-00003.gguf", "bytes": 10**9},
+    ]
+
+    def test_shards_join_in_order_and_extras_are_not_models(self):
+        found = hf.groups(self.TREE)
+        self.assertEqual([group.model_id for group in found], ["m-IQ3", "m-Q8_0", "m-Q4_K_M"])
+        self.assertEqual([item["path"] for item in found[0].files],
+                         ["big/m-IQ3-00001-of-00002.gguf", "big/m-IQ3-00002-of-00002.gguf"])
+        self.assertEqual(hf.projectors(self.TREE)[0]["path"], "mmproj-BF16.gguf")
+
+    def test_a_link_selects_what_it_names(self):
+        found = hf.groups(self.TREE)
+        self.assertEqual(len(hf.choose(found, hf.parse_link("a/b"))), 3)
+        self.assertEqual(hf.choose(found, hf.parse_link("a/b:Q4_K_M"))[0].model_id, "m-Q4_K_M")
+        self.assertEqual(hf.choose(found, hf.parse_link("https://huggingface.co/a/b/tree/main/big"))[0].model_id, "m-IQ3")
+        self.assertEqual(hf.choose(found, hf.parse_link("https://huggingface.co/a/b/blob/main/m-Q8_0.gguf"))[0].label, "Q8_0")
+        with self.assertRaises(KitError):
+            hf.choose(found, hf.parse_link("a/b:Q6_K"))
+        with self.assertRaises(KitError):
+            hf.choose(found, hf.parse_link("https://huggingface.co/a/b/blob/main/mmproj-BF16.gguf"))
+
+
+class Fit(unittest.TestCase):
+    def test_bands(self):
+        hw = machine(20, 60)
+        self.assertEqual(fit.judge(7 * GIB, hw).band, fit.GPU)
+        self.assertEqual(fit.judge(15 * GIB, hw, moe=False, projector=True).band, fit.SPLIT)
+        moe = fit.judge(30 * GIB, hw, moe=True, projector=True)
+        self.assertEqual((moe.band, moe.speed, moe.needs_tandem), (fit.SPLIT, "fast", True))
+        self.assertEqual(fit.judge(112 * GIB, hw, moe=True).band, fit.DISK)
+        self.assertEqual(fit.judge(112 * GIB, hw, moe=True, tandem=False).band, fit.NO)
+        self.assertEqual(fit.judge(112 * GIB, hw, moe=False).band, fit.NO)
+        self.assertEqual(fit.judge(8 * GIB, machine(0, 32)).speed, "slow")
+
+    def test_the_test_host_plan_is_reproduced(self):
+        """20 GiB VRAM and 60 GiB RAM: Qwen4 fast in RAM, GLM from disk, Qwen 27B split."""
+        rows = {row["model"]["id"]: row for row in wizard.catalogue_rows(machine(20, 60), True)}
+        self.assertEqual(rows["Qwen4-35B-A3B-UD-IQ4_XS"]["verdict"].speed, "fast")
+        self.assertEqual(rows["GLM-5.3-Flash-UD-IQ3_XXS"]["verdict"].band, fit.DISK)
+        self.assertEqual(rows["Qwen3.8-27B-UD-Q4_K_M"]["verdict"].band, fit.SPLIT)
+        self.assertEqual(wizard.recommend(list(rows.values())), ["Qwen4-35B-A3B-UD-IQ4_XS", "Qwen3.8-27B-UD-Q4_K_M"])
+
+    def test_recommendations_on_other_machines(self):
+        def pick(hw, tandem=True):
+            return wizard.recommend(wizard.catalogue_rows(hw, tandem))
+        self.assertEqual(pick(machine(20, 60), tandem=False), ["Qwen3.8-27B-UD-Q4_K_M"])
+        self.assertEqual(pick(machine(48, 128))[0], "Qwen4-35B-A3B-UD-IQ4_XS")
+        self.assertEqual(pick(machine(8, 32)), [], "a small card is sent to Hugging Face, not to a crawling 27B")
+        self.assertEqual(pick(machine(0, 16)), [])
+        self.assertEqual(pick(machine(20, 60, disk_gb=20)), [], "nothing is recommended that the disk cannot hold")
+
+    def test_unfiltered_models_are_never_recommended(self):
+        labelled = {m["id"] for m in catalog.models() if m.get("label")}
+        self.assertTrue(labelled)
+        for hw in (machine(20, 60), machine(24, 64), machine(12, 32)):
+            self.assertFalse(labelled & set(wizard.recommend(wizard.catalogue_rows(hw, True))))
+
+    def test_tandem_needs_nvidia_and_a_toolchain(self):
+        self.assertTrue(wizard.can_build_tandem(machine(20, 60))[0])
+        self.assertFalse(wizard.can_build_tandem(machine(20, 60, nvidia=False))[0])
+        self.assertFalse(wizard.can_build_tandem(machine(20, 60, tools=False))[0])
+
+    def test_roles(self):
+        fast, slow = fit.Verdict(fit.GPU, "", "fast"), fit.Verdict(fit.SPLIT, "", "medium")
+        roles = fit.assign_roles([
+            {"id": "big", "verdict": slow, "vision": True, "bytes": 30, "roles": ["parent"], "decode_tok_s": 16},
+            {"id": "quick", "verdict": fast, "vision": True, "bytes": 20, "roles": ["parent"], "decode_tok_s": 70},
+            {"id": "tiny", "verdict": fast, "vision": False, "bytes": 5, "roles": ["worker"]}])
+        self.assertEqual(roles, {"default": "quick", "eyes": "quick", "worker": "tiny"})
+        self.assertEqual(fit.assign_roles([{"id": "only", "verdict": fast, "vision": False, "bytes": 5, "roles": ["worker"]}]),
+                         {"default": "only", "worker": "only"})
+
+
+class Profiles(unittest.TestCase):
+    def test_the_shipped_profile_is_used_only_on_its_hardware(self):
+        hw = machine(20, 60)
+        hw["gpu"]["name"] = "NVIDIA RTX 4000 Ada Generation"
+        hw["vram_mib"] = 20475
+        self.assertIsNotNone(profiles.shipped(hw, "b13042"))
+        self.assertIsNone(profiles.shipped(hw, "b99999"))
+        self.assertIsNone(profiles.shipped(dict(hw, vram_mib=24576), "b13042"))
+        self.assertIsNone(profiles.shipped(dict(hw, ram_bytes=128 * GIB), "b13042"))
+
+    def test_unknown_hardware_gets_an_estimate_marked_as_one(self):
+        hw = machine(12, 32)
+        doc = profiles.build(hw, {"tag": "b13042"}, [
+            {"id": "Some-MoE", "files": [{"bytes": 20 * GIB}], "moe": True, "needs_profile": True,
+             "projector_name": "mmproj-Some-MoE.gguf", "native_context": 100000},
+            {"id": "Huge-MoE", "files": [{"bytes": 90 * GIB}], "moe": True, "needs_profile": True, "larger_than_ram": True},
+            {"id": "Plain-Dense", "files": [{"bytes": 5 * GIB}], "moe": False, "needs_profile": False}])
+        self.assertEqual(set(doc["models"]), {"Some-MoE", "Huge-MoE"})
+        some = doc["models"]["Some-MoE"]
+        self.assertTrue(some["evidence"]["estimated"])
+        self.assertEqual((some["window"], some["projector"], some["preset"]["load-mode"]),
+                         (100000, "mmproj-Some-MoE.gguf", "none"))
+        self.assertEqual(doc["models"]["Huge-MoE"]["preset"]["load-mode"], "mmap")
+        self.assertLessEqual(doc["models"]["Huge-MoE"]["window"], 131072)
+        self.assertEqual(doc["engine"]["tag"], "b13042")
+
+    def test_windows_grow_with_vram(self):
+        sizes = [profiles.estimate_window(20 * GIB, machine(vram, 64)) for vram in (6, 8, 12, 16, 24)]
+        self.assertEqual(sizes, sorted(sizes))
+        self.assertEqual(sizes[-1], 272000)
+
+
+class Env(unittest.TestCase):
+    def test_keys_are_written_private_and_other_lines_survive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".env"
+            path.write_text("# comment\nKEEP=1\nOPENAI_API_KEY=old\n")
+            cloud.set_env(path, {"OPENAI_API_KEY": "sk-new-0123456789", "ANTHROPIC_API_KEY": "sk-ant-0123456789"})
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            self.assertEqual(path.read_text(), "# comment\nKEEP=1\nOPENAI_API_KEY=sk-new-0123456789\n"
+                                               "ANTHROPIC_API_KEY=sk-ant-0123456789\n")
+            self.assertEqual(cloud.read_env(path)["KEEP"], "1")
+            with self.assertRaises(KitError):
+                cloud.set_env(path, {"bad name": "x"})
+            with self.assertRaises(KitError):
+                cloud.set_env(path, {"A": "line\nbreak"})
+
+    def test_key_shapes(self):
+        anthropic, openai = cloud.provider("anthropic"), cloud.provider("openai")
+        self.assertIsNone(cloud.check_key(anthropic, "sk-ant-" + "a" * 30))
+        self.assertIn("start", cloud.check_key(anthropic, "sk-" + "a" * 30))
+        self.assertIn("space", cloud.check_key(openai, "sk-abc def ghi jkl"))
+        self.assertIn("short", cloud.check_key(openai, "sk-abc"))
+
+
+class ConfigMerge(unittest.TestCase):
+    def test_set_append_remove_and_no_change(self):
+        data = {"model": {"default": "a", "provider": "x"}, "plugins": {"enabled": ["one"]}, "tts": {"providers": {"q": 1}}}
+        patch = {"set": {"model": {"default": "b"}, "new": {"deep": {"k": 1}}},
+                 "append": {"plugins.enabled": ["one", "two"], "fresh.list": ["x"]}, "remove": ["tts.providers.q", "no.such"]}
+        changed = config_merge.apply(data, patch)
+        self.assertEqual(data, {"model": {"default": "b", "provider": "x"}, "plugins": {"enabled": ["one", "two"]},
+                                "tts": {"providers": {}}, "new": {"deep": {"k": 1}}, "fresh": {"list": ["x"]}})
+        self.assertEqual(sorted(changed), sorted(["model.default", "new", "plugins.enabled+=two", "fresh.list+=x",
+                                                  "-tts.providers.q"]))
+        self.assertEqual(config_merge.apply(data, patch), [])
+
+
+class Header(unittest.TestCase):
+    @staticmethod
+    def build(pairs):
+        def text(value):
+            raw = value.encode()
+            return struct.pack("<Q", len(raw)) + raw
+        body = b""
+        for key, (kind, value) in pairs.items():
+            body += text(key) + struct.pack("<I", kind)
+            if kind == 8:
+                body += text(value)
+            elif kind == 4:
+                body += struct.pack("<I", value)
+            elif kind == 9:
+                inner, items = value
+                body += struct.pack("<IQ", inner, len(items))
+                body += b"".join(text(item) if inner == 8 else struct.pack("<I", item) for item in items)
+        return b"GGUF" + struct.pack("<IQQ", 3, 0, len(pairs)) + body
+
+    def test_reads_what_pricing_needs_and_skips_the_vocabulary(self):
+        data = self.build({
+            "general.architecture": (8, "demo"), "demo.block_count": (4, 41), "demo.context_length": (4, 131072),
+            "demo.expert_count": (4, 256), "demo.attention.head_count": (9, (4, [16, 32, 16])),
+            "tokenizer.ggml.tokens": (9, (8, ["tok%d" % i for i in range(5000)])),
+            "tokenizer.chat_template": (8, "{{ messages }}")})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.gguf"
+            path.write_bytes(data + b"\0" * 64)
+            meta = gguf.read_local(path)
+            self.assertNotIn("tokenizer.ggml.tokens", meta)
+            got = gguf.profile(meta)
+            self.assertEqual((got["layers"], got["native_context"], got["experts"], got["has_chat_template"]),
+                             (41, 131072, 256, True))
+            (Path(tmp) / "bad.gguf").write_bytes(b"NOPE" + b"\0" * 64)
+            with self.assertRaises(KitError):
+                gguf.read_local(Path(tmp) / "bad.gguf")
+            (Path(tmp) / "cut.gguf").write_bytes(data[:60])
+            with self.assertRaises(KitError):
+                gguf.read_local(Path(tmp) / "cut.gguf")
+
+
+class Answers(unittest.TestCase):
+    def test_defaults_and_validation(self):
+        quiet = ui.Answers({"models": ["a"], "brain": "local"})
+        self.assertEqual(quiet.checklist("models", "?", [("a", "A", False), ("b", "B", True)]), ["a"])
+        self.assertEqual(quiet.checklist("other", "?", [("a", "A", False), ("b", "B", True)]), ["b"])
+        self.assertTrue(quiet.confirm("x", "?", default=True))
+        self.assertEqual(quiet.secret("k", "?"), "")
+        with self.assertRaises(KitError):
+            ui.Answers({"models": ["zzz"]}).checklist("models", "?", [("a", "A", False)])
+        with self.assertRaises(KitError):
+            ui.Answers({"brain": "moon"}).choose("brain", "?", [("local", "L")])
+
+    def test_enter_through_every_question_gives_a_plan(self):
+        options = wizard.ask(ui.Answers({}), machine(20, 60), {"root": "/tmp/x", "tandem": True})
+        self.assertEqual(sorted(options["models"]), ["Qwen3.8-27B-UD-Q4_K_M", "Qwen4-35B-A3B-UD-IQ4_XS"])
+        self.assertEqual((options["browser"], options["desktop"], options["voice"], options["service"], options["memory"]),
+                         (True, False, False, False, True))
+        self.assertEqual(options["keys"], {})
+        self.assertIn("Qwen4", wizard.plan_text(machine(20, 60), options))
+
+    def test_desktop_control_needs_a_model_that_sees(self):
+        answers = {"models": ["Muse-Glimmer-30B-KQuant-17GB-Q4_K_M"], "components": ["desktop", "browser"]}
+        options = wizard.ask(ui.Answers(answers), machine(20, 60), {"root": "/tmp/x", "tandem": True})
+        self.assertFalse(options["desktop"])
+        self.assertTrue(options["browser"])
+
+    def test_cloud_only_needs_a_key(self):
+        with self.assertRaises(KitError):
+            wizard.ask(ui.Answers({"brain": "cloud"}), machine(0, 8), {"root": "/tmp/x"})
+        options = wizard.ask(ui.Answers({"brain": "cloud", "providers": ["openrouter"], "key_openrouter": "sk-or-" + "a" * 30}),
+                             machine(0, 8), {"root": "/tmp/x"})
+        self.assertEqual(list(options["keys"]), ["openrouter"])
+        self.assertNotIn("models", options)
+
+
+class Llmfit(unittest.TestCase):
+    def test_only_gguf_repositories_survive_and_old_and_new_output_read_the_same(self):
+        new = {"name": "org/Base-7B", "gguf_sources": [{"provider": "unsloth", "repo": "unsloth/Base-7B-GGUF"}],
+               "fit_level": "perfect", "run_mode": "gpu", "capability_ids": ["vision", "tool_use"], "score": 90,
+               "estimated_tps": 25.4, "best_quant": "Q8_0", "parameter_count": "7.6B", "license": "mit"}
+        old = dict(new, name="org/Other-3B", gguf_sources=[{"repo": "bartowski/Other-3B-GGUF"}], fit_level="Perfect",
+                   run_mode="GPU", capabilities=["Tool Use"], score=95)
+        old.pop("capability_ids")
+        rows = llmfit.pick({"models": [
+            new, old,
+            dict(new, name="org/Awq-Only-AWQ", gguf_sources=[], score=99),          # not GGUF
+            dict(new, name="someone/Named-GGUF", gguf_sources=[], score=10),          # GGUF by name
+            dict(new, score=50),                                                       # same repo again
+            dict(new, name="x/Y", gguf_sources=[{"repo": "x/Y-GGUF"}], runnable=False)]})
+        self.assertEqual([row["repo"] for row in rows],
+                         ["bartowski/Other-3B-GGUF", "unsloth/Base-7B-GGUF", "someone/Named-GGUF"])
+        self.assertEqual((rows[0]["fit"], rows[0]["mode"], rows[0]["vision"]), ("perfect", "gpu", False))
+        self.assertTrue(rows[1]["vision"])
+        self.assertIn("25 tok/s", llmfit.label(rows[1]))
+
+
+class Engine(unittest.TestCase):
+    def test_tandem_is_the_default_and_the_other_engine_hides_models_that_need_it(self):
+        both = wizard.ask(ui.Answers({}), machine(20, 60), {"root": "/tmp/x"})
+        self.assertTrue(both["tandem"])
+        stock = wizard.ask(ui.Answers({"engine": "stock"}), machine(20, 60), {"root": "/tmp/x"})
+        self.assertFalse(stock["tandem"])
+        self.assertEqual(stock["models"], ["Qwen3.8-27B-UD-Q4_K_M"])
+        with self.assertRaises(KitError):
+            wizard.ask(ui.Answers({"engine": "stock", "models": ["Qwen4-35B-A3B-UD-IQ4_XS"]}), machine(20, 60),
+                       {"root": "/tmp/x"})
+        no_tools = wizard.ask(ui.Answers({}), machine(20, 60, tools=False), {"root": "/tmp/x"})
+        self.assertFalse(no_tools["tandem"])
+
+    def test_voice_typing_is_offered_and_off_by_default(self):
+        self.assertFalse(wizard.ask(ui.Answers({}), machine(20, 60), {"root": "/tmp/x"})["listen"])
+        chosen = wizard.ask(ui.Answers({"components": ["listen", "memory"]}), machine(20, 60), {"root": "/tmp/x"})
+        self.assertTrue(chosen["listen"])
+
+    def test_the_fast_model_thinks_briefly_by_default(self):
+        self.assertEqual(catalog.by_id("Qwen4-35B-A3B-UD-IQ4_XS")["reasoning"]["default"], "low")
+
+
+class MemoryImport(unittest.TestCase):
+    def test_a_project_slug_is_matched_to_the_folder_that_exists(self):
+        sys.path.insert(0, str(KIT_ROOT / "overlay" / "plugins" / "project-brain"))
+        import migrate_claude
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            (base / "my-app" / "src").mkdir(parents=True)
+            (base / "my" / "app").mkdir(parents=True)
+            (base / "e2e_course").mkdir()
+            slug = lambda path: "-" + migrate_claude._slug(str(path).lstrip("/"))  # noqa: E731
+            self.assertEqual(migrate_claude.workspace_for(slug(base / "my-app" / "src")), base / "my-app" / "src")
+            self.assertEqual(migrate_claude.workspace_for(slug(base / "e2e_course")), base / "e2e_course")
+            self.assertIsNone(migrate_claude.workspace_for(slug(base / "gone" / "away")))
+            self.assertIsNone(migrate_claude.workspace_for("no-leading-dash"))
+
+
+class Shipped(unittest.TestCase):
+    def test_nothing_in_the_kit_names_a_real_home_or_this_machine(self):
+        """No absolute home path, and nothing naming whoever runs the tests or their computer."""
+        import getpass
+        import re
+        import socket
+        allowed = {"/home/user", "/home/ann"}
+        private = {word.lower() for word in (getpass.getuser(), socket.gethostname()) if len(word) > 3}
+        offenders = []
+        for path in KIT_ROOT.rglob("*"):
+            if not path.is_file() or ".git" in path.parts or "__pycache__" in path.parts or path.suffix == ".pyc":
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            homes = set(re.findall(r"/home/[A-Za-z_][A-Za-z0-9_-]*", text)) - allowed
+            names = {word for word in private if word in text.lower()}
+            if homes or names:
+                offenders.append((str(path.relative_to(KIT_ROOT)), sorted(homes | names)))
+        self.assertEqual(offenders, [])
+
+    def test_no_secret_or_private_file_is_shipped(self):
+        names = {path.name for path in KIT_ROOT.rglob("*") if path.is_file() and ".git" not in path.parts}
+        for forbidden in (".env", "state.db", ".api_key", "default.wav", "auth.json"):
+            self.assertNotIn(forbidden, names)
+
+    def test_pins_patches_and_catalogue_are_consistent(self):
+        pins = load_json(KIT_ROOT / "pins.json")
+        for name, folder in (("hermes-agent", "hermes-agent"), ("tandem.cpp", "tandem.cpp"), ("deskdive", "deskdive")):
+            for patch in pins[name]["patches"] + pins[name].get("patches_cuda_before_13", []):
+                self.assertTrue((KIT_ROOT / "patches" / folder / patch).is_file(), patch)
+            self.assertRegex(pins[name]["commit"], r"^[0-9a-f]{40}$")
+        self.assertIn(pins["hermes-agent"]["commit"], pins["hermes-agent"]["installer_url"])
+        ids = [model["id"] for model in catalog.models()]
+        self.assertEqual(len(ids), len(set(ids)))
+        for model in catalog.models():
+            self.assertTrue(model["files"] and all(item["bytes"] > 0 for item in model["files"]))
+            self.assertIn(model["engine"], ("any", "tandem"))
+            first = model["files"][0]["path"].rsplit("/", 1)[-1]
+            self.assertTrue(first.startswith(model["id"]), f"{model['id']}: Hermes names a model after its file")
+        profile = load_json(next((KIT_ROOT / "profiles").glob("*.json")))
+        self.assertEqual(profile["engine"]["tag"], pins["tandem.cpp"]["engine_tag"])
+        for name in profile["models"]:
+            self.assertIn(name, ids)
+
+
+class Running(unittest.TestCase):
+    def test_a_dry_run_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = Runner(dry_run=True)
+            target = Path(tmp) / "a" / "b.txt"
+            runner.write(target, "x")
+            runner.mkdir(Path(tmp) / "c")
+            runner.link(Path(tmp), Path(tmp) / "d")
+            self.assertIsNone(runner.run(["false"]))
+            self.assertEqual(os.listdir(tmp), [])
+            self.assertEqual(len(runner.planned), 4)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

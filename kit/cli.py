@@ -1,0 +1,461 @@
+"""Command line: install, add, remove, list, doctor, probe, models, profiles, repin."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from . import __version__, catalog, cloud, doctor, fit, hf, llmfit, probe, stages, ui as ui_mod, wizard
+from .context import Context
+from .util import KitError, Runner, human, say, step, warn
+
+ROOT_NOTE = Path.home() / ".config" / "coworker-kit" / "root"
+INSTALL_ORDER = ["hermes", "engine", "keys", "overlay", "addons", "models", "browser", "desktop", "voice",
+                 "listen", "roles", "service"]
+
+
+def default_root() -> Path:
+    if os.environ.get("HERMES_HOME"):
+        return Path(os.environ["HERMES_HOME"]).expanduser()
+    try:
+        noted = ROOT_NOTE.read_text(encoding="utf-8").strip()
+        if noted:
+            return Path(noted)
+    except OSError:
+        pass
+    return Path.home() / "coworker"
+
+
+def load_answers(path: str | None) -> dict | None:
+    if not path:
+        return None
+    text = Path(path).expanduser().read_text(encoding="utf-8")
+    if path.endswith(".toml"):
+        try:
+            import tomllib
+        except ImportError as error:  # Python older than 3.11
+            raise KitError("a TOML answers file needs Python 3.11 or newer; use a .json file instead") from error
+        return tomllib.loads(text)
+    return json.loads(text)
+
+
+def make_context(args, *, root: Path | None = None, answers: dict | None = None) -> Context:
+    root = (root or (Path(args.root).expanduser() if getattr(args, "root", None) else default_root())).resolve()
+    dry = bool(getattr(args, "dry_run", False))
+    runner = Runner(dry_run=dry, log=None if dry else root / "logs" / "kit.log")
+    mode = getattr(args, "ui", "auto")
+    if getattr(args, "yes", False):
+        mode, answers = "none", answers or {}
+    interface = ui_mod.pick(mode, answers)
+    options = {"models_from": getattr(args, "models_from", None), "engine_binary": getattr(args, "engine_binary", None),
+               "deskdive_binary": getattr(args, "deskdive_binary", None),
+               "tandem_source": getattr(args, "tandem_source", None),
+               "deskdive_source": getattr(args, "deskdive_source", None),
+               "voice_weights": getattr(args, "voice_weights", None),
+               "tandem": not getattr(args, "no_tandem", False), "links": not getattr(args, "no_links", False)}
+    return Context(root=root, runner=runner, ui=interface, hw=probe.scan(root), options=options)
+
+
+# ------------------------------------------------------------------ install
+def cmd_install(args) -> int:
+    answers = load_answers(args.answers)
+    hw = probe.scan(Path(args.root).expanduser() if args.root else None)
+    if hw["os"] != "Linux" or hw["arch"] not in ("x86_64", "aarch64"):
+        raise KitError(f"this kit installs on Linux x86_64 or aarch64; this is {hw['os']} {hw['arch']}.")
+    mode = "none" if args.yes else args.ui
+    interface = ui_mod.pick(mode, answers if answers is not None else ({} if args.yes else None))
+    options = {"root": args.root or (answers or {}).get("root") or "~/coworker",
+               "models_from": args.models_from, "engine_binary": args.engine_binary,
+               "deskdive_binary": args.deskdive_binary, "tandem_source": args.tandem_source,
+               "deskdive_source": args.deskdive_source, "voice_weights": args.voice_weights,
+               "tandem": not args.no_tandem, "links": not args.no_links}
+    if args.engine_binary:
+        options["tandem"] = True
+    token = os.environ.get("HF_TOKEN")
+    try:
+        options = wizard.ask(interface, hw, options, token)
+    except ui_mod.Cancelled:
+        say("Cancelled. Nothing was changed.")
+        return 130
+    for key in ("voice_clip", "voice_words", "default_model", "cloud_default"):
+        if answers and key in answers:
+            options[key] = answers[key]
+    root = Path(options["root"]).expanduser().resolve()
+    plan = wizard.plan_text(hw, dict(options, root=str(root)))
+    if interface.interactive:
+        if not interface.confirm("go", "Install with these choices?", default=True, detail=plan):
+            say("Cancelled. Nothing was changed.")
+            return 130
+    else:
+        say("\n" + plan)
+    runner = Runner(dry_run=args.dry_run, log=None if args.dry_run else root / "logs" / "kit.log")
+    ctx = Context(root=root, runner=runner, ui=interface, hw=probe.scan(root), options=options)
+    if options.get("engine_binary") is None and not options["tandem"]:
+        ctx.options["tandem"] = False
+    order = [name for name in INSTALL_ORDER if _wanted(name, options)]
+    if args.dry_run:
+        say("\nDry run: these stages would run, in this order: " + ", ".join(order))
+    for name in order:
+        stages.STAGES[name](ctx)
+    if args.dry_run:
+        say("\nDry run finished. Nothing was changed.")
+        return 0
+    ROOT_NOTE.parent.mkdir(parents=True, exist_ok=True)
+    ROOT_NOTE.write_text(str(root) + "\n", encoding="utf-8")
+    step("Checking the install")
+    code = doctor.report(doctor.run(ctx, live=False))
+    say(f"\nStart the agent with:  coworker        (or {root / 'bin' / 'coworker'})\n"
+        "Switch models in chat with /model. Add or remove parts with `kit add` and `kit remove`.\n"
+        "`kit doctor --live` loads the default model and asks it to answer.")
+    return code
+
+
+def _wanted(name: str, options: dict) -> bool:
+    if name in ("hermes", "overlay", "roles", "service"):
+        return True
+    if name == "engine":
+        return options.get("brain") != "cloud" and (options.get("tandem") or bool(options.get("engine_binary")))
+    if name == "models":
+        return bool(options.get("models") or options.get("model_links"))
+    if name == "keys":
+        return bool(options.get("keys"))
+    return bool(options.get(name))
+
+
+# ------------------------------------------------------------------ add / remove / list
+def cmd_add(args) -> int:
+    ctx = make_context(args)
+    what, extra = args.component, args.args
+    if what == "model":
+        if not extra:
+            rows = wizard.catalogue_rows(ctx.hw, bool(stages.engine_facts(ctx)))
+            have = set(ctx.state().get("models") or {})
+            picked = ctx.ui.checklist("models", "Choose models to add", [
+                (row["model"]["id"], wizard.row_label(row), False) for row in rows
+                if row["usable"] and row["model"]["id"] not in have])
+            link = ctx.ui.text("link", "Or paste a Hugging Face link (empty to skip):") if ctx.ui.interactive else ""
+            ctx.options["models"], ctx.options["model_links"] = picked, [link] if link else []
+        else:
+            ctx.options["models"] = [item for item in extra if catalog.by_id(item)]
+            ctx.options["model_links"] = [item for item in extra if not catalog.by_id(item)]
+        ctx.options["vision"] = not args.no_vision
+        stages.stage_models(ctx)
+        stages.stage_roles(ctx)
+    elif what == "key":
+        keys = {}
+        wanted = extra or ctx.ui.checklist("providers", "Which keys do you want to add?", [
+            (item["id"], f"{item['name']:<44} {item['where']}", False) for item in cloud.PROVIDERS])
+        for pid in wanted:
+            item = cloud.provider(pid)
+            key = os.environ.get(f"KIT_KEY_{pid.upper()}") or ctx.ui.secret(f"key_{pid}", f"{item['name']} key",
+                                                                             detail=f"Create one at {item['where']}")
+            if key:
+                keys[pid] = key
+        ctx.options["keys"] = keys
+        stages.stage_keys(ctx)
+    elif what in stages.STAGES:
+        if what == "service":
+            ctx.options["service"] = True
+        stages.STAGES[what](ctx)
+        if what in ("browser", "desktop"):
+            say("  restart the agent's background process to load it: coworker gateway restart --detach")
+    else:
+        raise KitError(f"cannot add '{what}'. Choose from: model, key, " + ", ".join(sorted(stages.STAGES)))
+    if not ctx.runner.dry_run:
+        step("Checking")
+        return doctor.report(doctor.run(ctx))
+    return 0
+
+
+def cmd_remove(args) -> int:
+    ctx = make_context(args)
+    what, extra = args.component, args.args
+    state = ctx.state()
+    if what == "model":
+        for model_id in extra:
+            record = (state.get("models") or {}).pop(model_id, None)
+            if record is None:
+                raise KitError(f"'{model_id}' was not installed by the kit. `kit list` shows what was.")
+            for path in record["files"]:
+                target = ctx.models_dir / path.rsplit("/", 1)[-1]
+                say(f"  removing {target}")
+                if not ctx.runner.dry_run and (target.exists() or target.is_symlink()):
+                    target.unlink()
+            if record.get("projector"):
+                projector = ctx.assets_dir / record["projector"]
+                if not ctx.runner.dry_run and (projector.exists() or projector.is_symlink()):
+                    projector.unlink()
+        ctx.save_state(state)
+        stages.stage_profiles(ctx)
+        return 0
+    servers = {"browser": "playwright", "desktop": "deskdive"}
+    if what in servers:
+        ctx.merge_config({"remove": [f"mcp_servers.{servers[what]}"]})
+    elif what == "voice":
+        ctx.merge_config({"remove": ["tts.providers.qwen3-tts"], "set": {"tts": {"provider": "edge"}}})
+    else:
+        raise KitError("can remove: model ID, browser, desktop, voice")
+    state.get("components", {}).pop(what, None)
+    ctx.save_state(state)
+    say(f"  {what} removed from the configuration. Its files under {ctx.root / 'tools'} were left in place.")
+    return 0
+
+
+def cmd_list(args) -> int:
+    ctx = make_context(args)
+    state = ctx.state()
+    say(f"Install folder: {ctx.root}")
+    say("Components: " + (", ".join(sorted(state.get("components", {}))) or "none recorded"))
+    for model_id, record in (state.get("models") or {}).items():
+        say(f"  model  {model_id}  {human(record.get('bytes', 0))}" + ("  reads images" if record.get("projector") else ""))
+    if state.get("roles"):
+        say("Roles: " + ", ".join(f"{role}={model}" for role, model in state["roles"].items()))
+    return 0
+
+
+# ------------------------------------------------------------------ doctor / probe / models
+def cmd_doctor(args) -> int:
+    ctx = make_context(args)
+    say(f"Checking {ctx.root}\n")
+    return doctor.report(doctor.run(ctx, live=args.live))
+
+
+def cmd_probe(args) -> int:
+    hw = probe.scan(Path(args.root).expanduser() if args.root else None)
+    if args.json:
+        say(json.dumps(hw, indent=2))
+    else:
+        say("\n".join(probe.summary(hw)))
+        tools = ", ".join(f"{name} {version}" for name, version in hw["tools"].items() if version)
+        say(f"Tools    {tools}")
+        say("Browsers " + (", ".join(hw["browsers"]) or "none from a system package"))
+    return 0
+
+
+def cmd_models(args) -> int:
+    hw = probe.scan()
+    token = os.environ.get("HF_TOKEN")
+    if args.action == "catalog":
+        tandem = wizard.can_build_tandem(hw)[0]
+        rows = wizard.catalogue_rows(hw, tandem)
+        marked = set(wizard.recommend(rows))
+        for row in rows:
+            say(("* " if row["model"]["id"] in marked else "  ") + wizard.row_label(row))
+        say("\n* recommended for this machine")
+    elif args.action == "suggest":
+        for item in wizard.suggest_from_hf(hw, token, query=" ".join(args.args)):
+            say("  " + wizard.suggestion_label(item))
+            say(f"      add with: kit add model {item['link']}")
+    elif args.action == "llmfit":
+        use_case = args.args[0] if args.args else ""
+        if use_case and use_case not in llmfit.USE_CASES:
+            raise KitError("use case is one of: " + ", ".join(llmfit.USE_CASES))
+        for row in llmfit.recommend(use_case=use_case):
+            say("  " + llmfit.label(row))
+            say(f"      add with: kit add model {row['repo']}")
+        say("\nScored by llmfit for stock llama.cpp; it does not know the Tandem engine.")
+    elif args.action == "inspect":
+        if not args.args:
+            raise KitError("usage: kit models inspect LINK")
+        ctx = make_context(args)
+        for model in stages.model_from_link(ctx, args.args[0]):
+            verdict = model["verdict"]
+            say(f"  {model['id']}\n      {human(sum(item['bytes'] for item in model['files']))} in "
+                f"{len(model['files'])} file(s), {model['kind']}, native context {model['native_context'] or 'unknown'}, "
+                f"projector: {'yes' if model['projector'] else 'no'}\n      {verdict.speed}: {verdict.text} ({verdict.reason})")
+    elif args.action == "verify":
+        bad = 0
+        for model in catalog.models():
+            tree = {item["path"]: item["bytes"] for item in hf.repo_tree(model["repo"], model.get("revision", "main"), token)}
+            wanted = list(model["files"]) + ([model["projector"]] if model.get("projector") else [])
+            wrong = [f"{item['path']} (catalogue {item['bytes']}, hub {tree.get(item['path'], 'missing')})"
+                     for item in wanted if tree.get(item["path"]) != item["bytes"]]
+            bad += bool(wrong)
+            say(f"  {'ok  ' if not wrong else 'DIFF'}  {model['id']}" + ("".join(f"\n        {line}" for line in wrong)))
+        return 1 if bad else 0
+    return 0
+
+
+def cmd_default(args) -> int:
+    """Show or set the default model, and optionally how hard it thinks."""
+    ctx = make_context(args)
+    models = ctx.state().get("models") or {}
+    if not args.model:
+        current = (doctor.read_config(ctx).get("model") or {}).get("default", "")
+        say(f"Default model: {current or 'none'}")
+        for model_id in models:
+            say(f"  {'*' if model_id == current else ' '} {model_id}")
+        say("\nSet with: kit default MODEL [--effort low|medium|high]")
+        return 0
+    if models and args.model not in models:
+        raise KitError(f"'{args.model}' is not installed. Installed: " + (", ".join(models) or "none"))
+    patch = {"set": {"model": {"default": args.model, "provider": "llamacpp"}}}
+    if args.effort:
+        patch["set"]["agent"] = {"reasoning_overrides": {args.model: args.effort}}
+    changed = ctx.merge_config(patch)
+    state = ctx.state()
+    state["roles"] = dict(state.get("roles") or {}, default=args.model)
+    ctx.save_state(state)
+    say(f"Default model: {args.model}" + (f", reasoning {args.effort}" if args.effort else "")
+        + ("" if changed or ctx.runner.dry_run else "  (already set)"))
+    say("New chats use it. In a chat, /model switches models and /effort <level> changes the thinking level.")
+    return 0
+
+
+def cmd_adopt(args) -> int:
+    """Record an install that was set up by hand, so `kit add`, `remove` and `doctor` can manage it."""
+    ctx = make_context(args)
+    if not ctx.hermes_bin.exists():
+        raise KitError(f"no Hermes install at {ctx.root}")
+    config = doctor.read_config(ctx)
+    state = ctx.state()
+    components = state.setdefault("components", {})
+    pin = ctx.pins["hermes-agent"]
+    components["hermes"] = {"commit": stages._head(ctx.checkout), "version": pin["version"]}
+    binary = (config.get("local_runtime") or {}).get("engine_binary") or ""
+    if binary and Path(binary).is_file():
+        tag, commit = stages._engine_version(Path(binary))
+        components["engine"] = {"kind": "tandem", "binary": binary, "tag": tag, "commit": commit}
+    else:
+        components["engine"] = {"kind": "stock"}
+    servers = config.get("mcp_servers") or {}
+    if "playwright" in servers:
+        components["browser"] = {"browser": "adopted"}
+    if "deskdive" in servers:
+        components["desktop"] = {"commit": ctx.pins["deskdive"]["commit"]}
+    if (config.get("tts") or {}).get("provider") == "qwen3-tts":
+        components["voice"] = {"installed": True}
+    if (ctx.root / "plugins" / "ponytail").exists():
+        components["addons"] = {"installed": True}
+    if (ctx.root / "plugins" / "project-brain").exists():
+        components["overlay"] = {"installed": True}
+    models = state.setdefault("models", {})
+    for model in catalog.models():
+        names = [item["path"].rsplit("/", 1)[-1] for item in model["files"]]
+        if not all((ctx.models_dir / name).exists() for name in names):
+            continue
+        projector = model.get("projector") or {}
+        have_projector = bool(projector) and (ctx.assets_dir / projector["local"]).exists()
+        models[model["id"]] = {
+            "repo": model["repo"], "revision": model.get("revision", "main"),
+            "files": [item["path"] for item in model["files"]], "bytes": sum(item["bytes"] for item in model["files"]),
+            "kind": model["kind"], "projector": projector["local"] if have_projector else None,
+            "engine": model["engine"], "roles": model.get("roles", []), "native_context": 0}
+    default = (config.get("model") or {}).get("default")
+    if default:
+        state["roles"] = dict(state.get("roles") or {}, default=default)
+    ctx.save_state(state)
+    if not ctx.runner.dry_run:
+        ROOT_NOTE.parent.mkdir(parents=True, exist_ok=True)
+        ROOT_NOTE.write_text(str(ctx.root) + "\n", encoding="utf-8")
+    say(f"Adopted {ctx.root}")
+    say("  components: " + ", ".join(sorted(components)))
+    say("  models:     " + (", ".join(sorted(models)) or "none from the catalogue"))
+    return 0
+
+
+def cmd_profiles(args) -> int:
+    ctx = make_context(args)
+    stages.stage_profiles(ctx)
+    say(f"  wrote {ctx.runtime_dir / 'launch-profiles.json'}. Restart to apply: coworker gateway restart --detach")
+    return 0
+
+
+def cmd_repin(args) -> int:
+    """Put Hermes back on the pinned commit and re-apply the patch after a `hermes update`."""
+    ctx = make_context(args)
+    pin = ctx.pins["hermes-agent"]
+    step("Returning Hermes to the pinned commit")
+    dirty = ctx.runner.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ctx.checkout,
+                           capture=True, quiet=True, check=False)
+    if dirty is not None and dirty.stdout.strip():
+        ctx.runner.run(["git", "stash", "push", "-m", "kit repin"], cwd=ctx.checkout)
+        warn("local changes in the Hermes checkout were stashed (git stash list shows them)")
+    ctx.runner.run(["git", "fetch", "--filter=blob:none", "origin", pin["commit"]], cwd=ctx.checkout, check=False)
+    ctx.runner.run(["git", "checkout", "--detach", pin["commit"]], cwd=ctx.checkout)
+    stages.apply_patches(ctx, ctx.checkout, ctx.kit / "patches" / "hermes-agent", pin["patches"])
+    say("  done. Restart: coworker gateway restart --detach")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="kit", description="Install and maintain a local Hermes agent.")
+    parser.add_argument("--version", action="version", version=f"coworker-kit {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def common(p, install=False):
+        p.add_argument("--root", help="install folder (default: ~/coworker, or the last one installed)")
+        p.add_argument("--dry-run", action="store_true", help="print what would be done and change nothing")
+        p.add_argument("--ui", choices=["auto", "dialog", "plain", "none"], default="auto",
+                       help="how to ask questions (default: boxes when whiptail is installed)")
+        p.add_argument("--yes", action="store_true", help="ask nothing and take every default")
+        p.add_argument("--models-from", metavar="DIR", help="link model files already under DIR instead of downloading")
+        p.add_argument("--engine-binary", metavar="PATH", help="use this llama-server instead of building Tandem")
+        p.add_argument("--deskdive-binary", metavar="PATH", help="use this DeskDive binary instead of building it")
+        p.add_argument("--tandem-source", metavar="DIR", help="a prepared tandem.cpp tree to copy instead of cloning")
+        p.add_argument("--deskdive-source", metavar="DIR", help="a prepared DeskDive tree to copy instead of cloning")
+        p.add_argument("--voice-weights", metavar="DIR", help="an existing Qwen3-TTS model folder to link")
+        p.add_argument("--no-tandem", action="store_true", help="keep Hermes's own engine")
+        p.add_argument("--no-links", action="store_true", help="do not create commands in ~/.local/bin")
+        p.add_argument("--no-vision", action="store_true", help="skip image projectors")
+
+    p = sub.add_parser("install", help="ask a few questions and install")
+    common(p)
+    p.add_argument("--answers", metavar="FILE", help="JSON or TOML file with the answers; asks nothing")
+    p.set_defaults(func=cmd_install)
+    for name, func, text in (("add", cmd_add, "add one component: model, key, browser, desktop, voice, addons, ..."),
+                             ("remove", cmd_remove, "remove a model, browser, desktop or voice")):
+        p = sub.add_parser(name, help=text)
+        common(p)
+        p.add_argument("component")
+        p.add_argument("args", nargs="*")
+        p.set_defaults(func=func)
+    p = sub.add_parser("list", help="show what the kit installed")
+    common(p)
+    p.set_defaults(func=cmd_list)
+    p = sub.add_parser("doctor", help="check the install and say how to fix what is wrong")
+    common(p)
+    p.add_argument("--live", action="store_true", help="also load the default model and ask it to answer")
+    p.set_defaults(func=cmd_doctor)
+    p = sub.add_parser("probe", help="show what the kit sees on this machine")
+    p.add_argument("--root")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_probe)
+    p = sub.add_parser("models", help="catalog | llmfit [use-case] | suggest [words] | inspect LINK | verify")
+    common(p)
+    p.add_argument("action", choices=["catalog", "llmfit", "suggest", "inspect", "verify"])
+    p.add_argument("args", nargs="*")
+    p.set_defaults(func=cmd_models)
+    p = sub.add_parser("default", help="show or set the default model and its reasoning level")
+    common(p)
+    p.add_argument("model", nargs="?")
+    p.add_argument("--effort", choices=["none", "minimal", "low", "medium", "high", "xhigh"])
+    p.set_defaults(func=cmd_default)
+    p = sub.add_parser("adopt", help="record an existing hand-built install so the kit can manage it")
+    common(p)
+    p.set_defaults(func=cmd_adopt)
+    p = sub.add_parser("profiles", help="rewrite the launch profiles for the installed models")
+    common(p)
+    p.set_defaults(func=cmd_profiles)
+    p = sub.add_parser("repin", help="return Hermes to the pinned commit and re-apply the patch")
+    common(p)
+    p.set_defaults(func=cmd_repin)
+    return parser
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args) or 0
+    except ui_mod.Cancelled:
+        say("Cancelled.")
+        return 130
+    except KitError as error:
+        print(f"\nerror: {error}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nInterrupted. Run the same command again to continue: finished steps are skipped.", file=sys.stderr)
+        return 130

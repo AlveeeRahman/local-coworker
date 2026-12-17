@@ -1,0 +1,11 @@
+{
+  "root": "~/coworker",
+  "brain": "both",
+  "models": ["Qwen4-35B-A3B-UD-IQ4_XS", "Qwen3.8-27B-UD-Q4_K_M"],
+  "more_models": false,
+  "vision": true,
+  "providers": ["openrouter"],
+  "key_openrouter": "sk-or-REPLACE-ME",
+  "components": ["memory", "addons", "browser", "desktop"],
+  "default_model": "Qwen4-35B-A3B-UD-IQ4_XS"
+}

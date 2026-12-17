@@ -1,0 +1,11 @@
+name: desktop-control
+version: 1.0.0
+kind: standalone
+description: DeskDive glue. Resumes desktop control when a new request arrives after a keyboard or mouse pause, forwards a command typed in the DeskDive bar into the open Hermes session, explains pauses to the model, and keeps desktop tools away from local models that cannot read images.
+provides_hooks:
+  - on_session_open
+  - pre_llm_call
+  - pre_tool_call
+  - transform_tool_result
+  - post_llm_call
+  - agent_loop_stopped
