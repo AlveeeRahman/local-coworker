@@ -18,7 +18,7 @@ Local Coworker is MIT licensed. It does not contain the projects below; it fetch
 | [agent-oracle](https://github.com/AlveeeRahman/agent-oracle) | Skill pack | MIT |
 | [pm-ba-claude-skills](https://github.com/luckybajaj22031996/pm-ba-claude-skills) | Skill pack | MIT |
 | [avoid-ai-writing](https://github.com/conorbronsdon/avoid-ai-writing) | Skill pack | MIT |
-| [anthropics/skills](https://github.com/anthropics/skills): `docx`, `pptx`, `xlsx`, `pdf` | Skill pack | Apache-2.0 (each skill carries its LICENSE.txt) |
+| [anthropics/skills](https://github.com/anthropics/skills): `docx`, `pptx`, `xlsx` | Skill pack | Apache-2.0 (each skill carries its LICENSE.txt) |
 | [openai/skills](https://github.com/openai/skills): `security-threat-model`, `security-best-practices` | Skill pack | Apache-2.0 (each skill carries its LICENSE.txt) |
 | Hermes official plugins `agent-importers`, `bubblewrap` (MIT) and `hermes-security` (Apache-2.0, with portions from OpenAI under Apache-2.0) | Plugins, installed through Hermes's catalogue | as stated |
 | Hermes Agent's optional skills `llm-wiki`, `research-paper-writing`, `grill-me` (after Matt Pocock's grilling skill), `ast-grep` | Skill pack | MIT |

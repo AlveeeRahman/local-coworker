@@ -370,15 +370,14 @@
       ]
     },
     "documents": {
-      "about": "create and edit Word, PowerPoint, Excel and PDF files on this machine",
+      "about": "create and edit Word, PowerPoint and Excel files on this machine (PDF is Hermes's own skill)",
       "repo": "https://github.com/anthropics/skills.git",
       "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
       "license": "Apache-2.0",
       "sparse": [
         "skills/docx",
         "skills/pptx",
-        "skills/xlsx",
-        "skills/pdf"
+        "skills/xlsx"
       ],
       "hermes_note": "This skill was written for a sandbox where its tools are already installed. Here nothing is assumed. Before relying on a tool, check that it exists (`command -v soffice pandoc pdftoppm`, `python3 -c \"import docx\"`, `npm ls -g docx`). If one is missing, say which and what it is for, do the part of the job that does not need it, and do not install system packages yourself. Save files in the current working folder unless the user names another, and give the full path.",
       "skills": [
@@ -393,10 +392,6 @@
         {
           "name": "xlsx",
           "from": "skills/xlsx"
-        },
-        {
-          "name": "pdf",
-          "from": "skills/pdf"
         }
       ]
     },

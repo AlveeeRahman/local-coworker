@@ -149,7 +149,7 @@ jobs:
       - name: Add the skill packs (each fetched at its pinned commit)
         run: |
           ./kit.sh add skills --root "$RUNNER_TEMP/coworker" --ui none
-          for skill in doublecheck research-hound skill-vision agent-oracle market-research meeting-synthesizer prd-generator stakeholder-updates user-story-writer llm-wiki research-paper-writing grill-me ast-grep avoid-ai-writing docx pptx xlsx pdf security-threat-model security-best-practices; do
+          for skill in doublecheck research-hound skill-vision agent-oracle market-research meeting-synthesizer prd-generator stakeholder-updates user-story-writer llm-wiki research-paper-writing grill-me ast-grep avoid-ai-writing docx pptx xlsx security-threat-model security-best-practices; do
             test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/SKILL.md"
             test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/UPSTREAM.md"
             test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/LICENSE"
@@ -168,7 +168,7 @@ jobs:
       - name: Adding the packs again changes nothing; removing them takes only theirs
         run: |
           ./kit.sh add skills --root "$RUNNER_TEMP/coworker" --ui none | tee again.txt
-          test "$(grep -c '^  have ' again.txt)" = 20
+          test "$(grep -c '^  have ' again.txt)" = 19
           # The map of which skill does which job lists what is installed, once.
           test "$(grep -c 'kit:skill-map start' "$RUNNER_TEMP/coworker/SOUL.md")" = 1
           grep -q '`doublecheck`' "$RUNNER_TEMP/coworker/SOUL.md"

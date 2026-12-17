@@ -113,7 +113,7 @@
         {
           "name": "docx",
           "present": "skills/*/docx/SKILL.md",
-          "role": "creating or editing a file, each format by its own skill: `docx` for Word, `pptx` for PowerPoint, `xlsx` for Excel, `pdf` for PDF; the product-document skills hand their .docx output to `docx`"
+          "role": "creating or editing a file, each format by its own skill: `docx` for Word, `pptx` for PowerPoint, `xlsx` for Excel, and Hermes's own `pdf` for PDF; the product-document skills hand their .docx output to `docx`"
         }
       ]
     },
