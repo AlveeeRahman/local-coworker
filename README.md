@@ -14,6 +14,8 @@ curl -fsSL https://github.com/AlveeeRahman/local-coworker/releases/latest/downlo
 
 That script downloads the latest release, checks it against the SHA-256 written inside the script itself, unpacks it under `~/.local/share/local-coworker` and starts the installer. It never runs `sudo`. To read it before running it, or to check a release's build provenance yourself, see [docs/lifecycle.md](docs/lifecycle.md).
 
+If that address answers "Not Found", no release has been published yet; install from source.
+
 From source instead, for contributors:
 
 ```bash
