@@ -13,7 +13,7 @@ from .context import Context
 from .util import KitError, Runner, human, say, step, warn
 
 ROOT_NOTE = Path.home() / ".config" / "local-coworker" / "root"
-INSTALL_ORDER = ["hermes", "engine", "keys", "overlay", "addons", "models", "browser", "desktop", "voice",
+INSTALL_ORDER = ["hermes", "engine", "keys", "overlay", "addons", "skills", "models", "browser", "desktop", "voice",
                  "listen", "traces", "roles", "service"]
 
 
@@ -210,6 +210,8 @@ def cmd_add(args) -> int:
     elif what in stages.STAGES:
         if what == "service":
             ctx.options["service"] = True
+        if what == "skills" and extra:
+            ctx.options["skill_packs"] = list(extra)
         stages.STAGES[what](ctx)
         if what in ("browser", "desktop"):
             say("  restart the agent's background process to load it: coworker gateway restart --detach")
@@ -260,11 +262,16 @@ def cmd_remove(args) -> int:
         ctx.merge_config({"remove": [f"mcp_servers.{servers[what]}"]})
     elif what == "voice":
         ctx.merge_config({"remove": ["tts.providers.qwen3-tts"], "set": {"tts": {"provider": "edge"}}})
+    elif what == "skills":
+        stages.remove_skills(ctx)
     else:
-        raise KitError("can remove: model ID, browser, desktop, voice")
+        raise KitError("can remove: model ID, browser, desktop, voice, skills")
     state.get("components", {}).pop(what, None)
     ctx.save_state(state)
-    say(f"  {what} removed from the configuration. Its files under {ctx.root / 'tools'} were left in place.")
+    if what == "skills":
+        say("  the skill packs were removed. A skill of the same name that you installed yourself was not touched.")
+    else:
+        say(f"  {what} removed from the configuration. Its files under {ctx.root / 'tools'} were left in place.")
     return 0
 
 
@@ -394,6 +401,11 @@ def cmd_adopt(args) -> int:
         components["voice"] = {"installed": True}
     if (ctx.root / "plugins" / "ponytail").exists():
         components["addons"] = {"installed": True}
+    stamped = sorted(page.parent.name for page in (ctx.root / "skills" / "upstream").glob("*/UPSTREAM.md")
+                     if any(page.parent.name == spec["name"] for pack in ctx.pins["skill-packs"].values()
+                            for spec in pack["skills"]))
+    if stamped:
+        components["skills"] = {"installed": stamped}
     if (ctx.root / "plugins" / "project-brain").exists():
         components["overlay"] = {"installed": True}
     models = state.setdefault("models", {})

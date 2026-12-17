@@ -72,23 +72,27 @@ def main() -> int:
             failures.append(name)
 
     # 1. Enter through everything.
-    code, text = run([ENTER] * 14, ["--root", root])
+    code, text = run([ENTER] * 15, ["--root", root])
     check("defaults: exit 0", code == 0, str(code))
     check("defaults: reaches the end", "Dry run finished. Nothing was changed." in text, text[-400:])
     # curses redraws only the cells that change, so check the plan it prints at the end, not screen titles.
     check("defaults: engine chosen", "Engine           Tandem" in text, text[-600:])
-    check("defaults: tools chosen", "Tools            memory, addons, browser" in text)
-    check("defaults: plans the recommended models", "Qwen4 35B-A3B" in text and "[5/8] models" in text)
+    check("defaults: tools chosen", "Tools            memory, addons, skills, browser" in text)
+    check("defaults: every skill pack chosen",
+          "Skill packs      doublecheck, research-hound, skill-vision, agent-oracle, pm-ba" in text)
+    check("defaults: plans the recommended models",
+          "Qwen4 35B-A3B" in text and re.search(r"\[\d+/\d+\] models", text) is not None)
     check("defaults: nothing written", not any(Path(root).iterdir()) if Path(root).exists() else True)
 
     # 2. Turn on spoken replies and voice typing, pick Whisper, change mind once at the review.
     # --root is given, so the folder is not asked about.
     keys = [ENTER] * 7                                         # machine, brain, engine, models, more?, vision, keys?
-    keys += [DOWN] * 4 + [SPACE, DOWN, SPACE, ENTER]          # tools: voice and listen on
+    keys += [DOWN] * 5 + [SPACE, DOWN, SPACE, ENTER]          # tools: voice and listen on
+    keys += [ENTER]                                            # skill packs: all of them
     keys += [ENTER]                                            # speech engine: default
     keys += [DOWN, ENTER]                                      # recogniser: second in the list
     keys += [DOWN, ENTER]                                      # review: change something
-    keys += [ENTER] * 10                                       # second pass keeps every answer
+    keys += [ENTER] * 11                                       # second pass keeps every answer
     keys += [ENTER]                                            # review: install
     code, text = run(keys, ["--root", root])
     check("voice: exit 0", code == 0, str(code))

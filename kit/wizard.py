@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from . import catalog, cloud, fit, hf, llmfit, probe
-from .util import KitError, human, say, which
+from .util import human, KitError, pins, say, which
 
 SPEED_ORDER = {"fast": 0, "medium": 1, "slow": 2, "very slow": 3, "-": 4}
 
@@ -310,6 +310,7 @@ def ask(ui, hw: dict, options: dict, token: str | None = None) -> dict:
     parts = ui.checklist("components", "Which tools should the agent have?", [
         ("memory", "Project memory: an Obsidian-style vault the agent searches and writes", True),
         ("addons", "Workflow add-ons: Ponytail, Superpowers, Humanizer, Caveman", True),
+        ("skills", "Skill packs: research, fact checking, agent and skill design, product writing", True),
         ("browser", "Browse the web (Playwright, in a hidden browser)", True),
         ("desktop", "Control this desktop (DeskDive: the agent moves the mouse and types)"
                     + (f"  [unavailable: {desktop_block}]" if desktop_block else ""), False),
@@ -322,8 +323,16 @@ def ask(ui, hw: dict, options: dict, token: str | None = None) -> dict:
     if "desktop" in parts and desktop_block:
         ui.info("Desktop control", f"Desktop control was left out: {desktop_block}. Add it later with `kit add desktop`.")
         parts.remove("desktop")
-    for name in ("memory", "addons", "browser", "desktop", "voice", "listen", "traces", "service"):
+    for name in ("memory", "addons", "skills", "browser", "desktop", "voice", "listen", "traces", "service"):
         options[name] = name in parts
+    if options["skills"]:
+        packs = pins()["skill-packs"]
+        options["skill_packs"] = ui.checklist("skill_packs", "Which skill packs?", [
+            (name, f"{name}: {pack['about']}", True) for name, pack in packs.items()],
+            detail="Each pack is fetched from its own repository at a pinned commit and keeps its own licence. "
+                   "A skill costs one line of what the agent reads at the start of a chat, and nothing more "
+                   "until it is used. Add or remove them later with `kit add skills` and `kit remove skills`.")
+        options["skills"] = bool(options["skill_packs"])
 
     # ---- voice engines
     ui.section("Voice")
@@ -359,8 +368,10 @@ def plan_text(hw: dict, options: dict) -> str:
                                             else "Hermes's own llama.cpp"))
     if options.get("keys"):
         lines.append("Cloud keys       " + ", ".join(sorted(options["keys"])))
-    tools = [name for name in ("memory", "addons", "browser", "desktop", "voice", "listen", "traces", "service")
-             if options.get(name)]
+    tools = [name for name in ("memory", "addons", "skills", "browser", "desktop", "voice", "listen", "traces",
+                               "service") if options.get(name)]
+    if options.get("skills"):
+        lines.append("Skill packs      " + ", ".join(options.get("skill_packs") or pins()["skill-packs"]))
     if options.get("voice"):
         lines.append(f"Speaks with      {options.get('tts', 'qwen3-tts')}")
     if options.get("listen"):

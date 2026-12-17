@@ -495,7 +495,8 @@ class Launcher(unittest.TestCase):
             (root / "kit-state.json").write_text(json.dumps({"components": {"desktop": {}}, "models": {}}))
             ctx = Context(root=root, runner=Runner(dry_run=True), ui=ui.Answers({}), hw=machine(20, 60), options={})
             self.assertEqual(stages.launch_skills(ctx),
-                             ["engineering-loop", "obsidian", "project-brain", "my-own-skill", "desktop-control"])
+                             ["engineering-loop", "obsidian", "project-brain", "agent-reach", "my-own-skill",
+                              "desktop-control"])
 
 
 class Shipped(unittest.TestCase):
@@ -576,6 +577,118 @@ class Running(unittest.TestCase):
             self.assertIsNone(runner.run(["false"]))
             self.assertEqual(os.listdir(tmp), [])
             self.assertEqual(len(runner.planned), 4)
+
+
+SKILL_PAGE = "---\nname: {name}\ndescription: \"Use when testing.\"\n---\n\n# Title\n\nSave to /mnt/user-data/outputs/.\n"
+
+
+class SkillPacks(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.work = Path(self.tmp.name)
+        self.source = self.work / "source"
+        (self.source / "pack" / "scripts").mkdir(parents=True)
+        (self.source / "pack" / "SKILL.md").write_text(SKILL_PAGE.format(name="demo"))
+        (self.source / "pack" / "scripts" / "run.py").write_text("print('ok')\n")
+        (self.source / "pack" / "tests").mkdir()
+        (self.source / "pack" / "tests" / "skip.txt").write_text("not part of the skill\n")
+        (self.source / "LICENSE").write_text("MIT\n")
+        (self.work / "secret.txt").write_text("outside the skill\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def archive(self, entries):
+        import zipfile
+        path = self.source / "demo.skill"
+        with zipfile.ZipFile(path, "w") as bundle:
+            for name, text in entries.items():
+                bundle.writestr(name, text)
+        return path
+
+    def test_a_folder_skill_is_copied_with_its_licence_and_origin(self):
+        spec = {"name": "demo", "from": "pack", "keep": ["SKILL.md", "scripts"]}
+        stages.build_skill(self.source, {}, spec, self.work / "out", "repo · commit · MIT\n")
+        out = self.work / "out"
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["LICENSE", "SKILL.md", "UPSTREAM.md", "scripts"])
+        self.assertEqual((out / "SKILL.md").read_text(), SKILL_PAGE.format(name="demo"))
+        self.assertIn("commit", (out / "UPSTREAM.md").read_text())
+
+    def test_links_in_a_skill_are_never_followed(self):
+        os.symlink(self.work / "secret.txt", self.source / "pack" / "scripts" / "leak.txt")
+        os.symlink(self.work, self.source / "pack" / "outside")
+        stages.build_skill(self.source, {}, {"name": "demo", "from": "pack"}, self.work / "out", "x\n")
+        copied = sorted(str(p.relative_to(self.work / "out")) for p in (self.work / "out").rglob("*") if p.is_file())
+        self.assertEqual(copied, ["LICENSE", "SKILL.md", "UPSTREAM.md", "scripts/run.py", "tests/skip.txt"])
+
+    def test_an_archive_skill_gets_the_note_for_claude_ai_skills(self):
+        self.archive({"SKILL.md": SKILL_PAGE.format(name="demo")})
+        spec = {"name": "demo", "archive": "demo.skill"}
+        stages.build_skill(self.source, {"written_for": "claude.ai"}, spec, self.work / "out", "x\n")
+        text = (self.work / "out" / "SKILL.md").read_text()
+        self.assertTrue(text.startswith("---\nname: demo\n"))
+        self.assertLess(text.index("## Running on Hermes"), text.index("# Title"))
+        self.assertEqual(stages.skill_name(text), "demo")
+
+    def test_an_archive_wrapped_in_one_folder_is_unwrapped(self):
+        self.archive({"demo/SKILL.md": SKILL_PAGE.format(name="demo"), "demo/references/a.md": "a\n"})
+        stages.build_skill(self.source, {}, {"name": "demo", "archive": "demo.skill"}, self.work / "out", "x\n")
+        self.assertTrue((self.work / "out" / "references" / "a.md").is_file())
+
+    def test_what_is_refused(self):
+        cases = {
+            "an entry that climbs out": {"SKILL.md": SKILL_PAGE.format(name="demo"), "../evil.txt": "x"},
+            "an absolute entry": {"SKILL.md": SKILL_PAGE.format(name="demo"), "/etc/evil": "x"},
+            "a skill under another name": {"SKILL.md": SKILL_PAGE.format(name="other")},
+            "no skill page": {"README.md": "x"},
+        }
+        for label, entries in cases.items():
+            with self.subTest(label):
+                self.archive(entries)
+                with self.assertRaises(KitError):
+                    stages.build_skill(self.source, {}, {"name": "demo", "archive": "demo.skill"},
+                                       self.work / ("out-" + label.replace(" ", "-")), "x\n")
+        self.assertFalse((self.work / "evil.txt").exists())
+        (self.source / "junk.skill").write_text("not a zip")
+        with self.assertRaises(KitError):
+            stages.build_skill(self.source, {}, {"name": "demo", "archive": "junk.skill"}, self.work / "out-junk", "x\n")
+
+    def test_the_stage_plans_a_pinned_fetch_and_changes_nothing_in_a_dry_run(self):
+        root = self.work / "install"
+        runner = Runner(dry_run=True)
+        ctx = Context(root=root, runner=runner, ui=ui.Answers({}), hw=machine(20, 60),
+                      options={"skill_packs": ["doublecheck"]})
+        stages.stage_skills(ctx)
+        plan = "\n".join(runner.planned)
+        pin = util.pins()["skill-packs"]["doublecheck"]
+        self.assertIn(f"fetch --quiet --depth 1 --filter=blob:none origin {pin['commit']}", plan)
+        self.assertIn("sparse-checkout set --cone skills/doublecheck", plan)
+        self.assertFalse(root.exists())
+        with self.assertRaises(KitError):
+            stages.stage_skills(Context(root=root, runner=Runner(dry_run=True), ui=ui.Answers({}),
+                                        hw=machine(20, 60), options={"skill_packs": ["no-such-pack"]}))
+
+    def test_every_pack_is_pinned_to_a_full_commit_and_names_its_skills(self):
+        names = []
+        for pack_name, pack in util.pins()["skill-packs"].items():
+            self.assertRegex(pack["commit"], r"^[0-9a-f]{40}$", pack_name)
+            self.assertTrue(pack["repo"].startswith("https://github.com/"), pack_name)
+            self.assertTrue(pack["about"] and pack["license"], pack_name)
+            for spec in pack["skills"]:
+                self.assertRegex(spec["name"], r"^[a-z0-9][a-z0-9-]*$")
+                self.assertTrue(("archive" in spec) != ("from" in spec), spec["name"])
+                names.append(spec["name"])
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_a_skill_the_install_already_has_is_found(self):
+        root = self.work / "install"
+        mine = root / "skills" / "my-own" / "demo"
+        mine.mkdir(parents=True)
+        (mine / "SKILL.md").write_text(SKILL_PAGE.format(name="demo"))
+        ctx = Context(root=root, runner=Runner(), ui=ui.Answers({}), hw=machine(20, 60), options={})
+        self.assertEqual(stages._skill_elsewhere(ctx, "demo", root / "skills" / "upstream" / "demo"), mine)
+        self.assertIsNone(stages._skill_elsewhere(ctx, "demo", mine))
+        self.assertIsNone(stages._skill_elsewhere(ctx, "other", root / "skills" / "upstream" / "other"))
 
 
 class NoRoot(unittest.TestCase):

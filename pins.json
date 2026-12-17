@@ -223,5 +223,111 @@
   },
   "llmfit": {
     "pypi": "llmfit==1.1.26"
+  },
+  "skill-packs": {
+    "doublecheck": {
+      "about": "check an answer's claims against sources it can link",
+      "repo": "https://github.com/github/awesome-copilot.git",
+      "commit": "66ba5f9707b703ba5e699f5361e29ec86040b580",
+      "license": "MIT",
+      "sparse": [
+        "skills/doublecheck"
+      ],
+      "skills": [
+        {
+          "name": "doublecheck",
+          "from": "skills/doublecheck"
+        }
+      ]
+    },
+    "research-hound": {
+      "about": "literature review, citation checks, scientific writing and evaluation",
+      "repo": "https://github.com/AlveeeRahman/research-hound.git",
+      "commit": "0ed622fedfe3e8ec176f087e9e171b580130faf8",
+      "license": "MIT",
+      "skills": [
+        {
+          "name": "research-hound",
+          "from": ".",
+          "keep": [
+            "SKILL.md",
+            "assets",
+            "guides",
+            "references",
+            "scripts",
+            "NOTICE",
+            "SECURITY.md"
+          ]
+        }
+      ]
+    },
+    "skill-vision": {
+      "about": "validate, test and score agent skills",
+      "repo": "https://github.com/AlveeeRahman/skill-vision.git",
+      "commit": "48500b83deaed7b56ac03fc05fc0b3fc33318c57",
+      "license": "MIT",
+      "skills": [
+        {
+          "name": "skill-vision",
+          "from": ".",
+          "keep": [
+            "SKILL.md",
+            "agents",
+            "assets",
+            "expected_outputs",
+            "references",
+            "scripts",
+            "SECURITY.md"
+          ]
+        }
+      ]
+    },
+    "agent-oracle": {
+      "about": "design and debug multi-agent and long-running agent systems",
+      "repo": "https://github.com/AlveeeRahman/agent-oracle.git",
+      "commit": "fe44cce001a59a481b0700475bf6e4c3c536e68e",
+      "license": "MIT",
+      "skills": [
+        {
+          "name": "agent-oracle",
+          "from": ".",
+          "keep": [
+            "SKILL.md",
+            "guides",
+            "references",
+            "scripts"
+          ]
+        }
+      ]
+    },
+    "pm-ba": {
+      "about": "product and business-analysis writing: market research, PRDs, user stories, status updates, meeting notes",
+      "repo": "https://github.com/luckybajaj22031996/pm-ba-claude-skills.git",
+      "commit": "b36352a6f52b5b439703b507821e15387881bc19",
+      "license": "MIT",
+      "written_for": "claude.ai",
+      "skills": [
+        {
+          "name": "market-research",
+          "archive": "skills/market-research.skill"
+        },
+        {
+          "name": "meeting-synthesizer",
+          "archive": "skills/meeting-synthesizer.skill"
+        },
+        {
+          "name": "prd-generator",
+          "archive": "skills/prd-generator.skill"
+        },
+        {
+          "name": "stakeholder-updates",
+          "archive": "skills/stakeholder-updates.skill"
+        },
+        {
+          "name": "user-story-writer",
+          "archive": "skills/user-story-writer.skill"
+        }
+      ]
+    }
   }
 }

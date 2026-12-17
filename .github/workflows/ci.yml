@@ -99,6 +99,35 @@ jobs:
           ./kit.sh doctor --root "$RUNNER_TEMP/coworker" --ui none
       - name: Add voice typing (hash-locked packages, checksum-pinned model)
         run: ./kit.sh add listen --root "$RUNNER_TEMP/coworker" --ui none
+      - name: Add the skill packs (each fetched at its pinned commit)
+        run: |
+          ./kit.sh add skills --root "$RUNNER_TEMP/coworker" --ui none
+          for skill in doublecheck research-hound skill-vision agent-oracle market-research meeting-synthesizer prd-generator stakeholder-updates user-story-writer; do
+            test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/SKILL.md"
+            test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/UPSTREAM.md"
+            test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/LICENSE"
+          done
+          grep -q "Running on Hermes" "$RUNNER_TEMP/coworker/skills/upstream/prd-generator/SKILL.md"
+          test ! -e "$RUNNER_TEMP/coworker/skills/upstream/research-hound/.github"
+      - name: Hermes lists the pack skills and the kit's own
+        run: |
+          "$RUNNER_TEMP/coworker/bin/coworker" skills list > skills.txt 2>&1 || { cat skills.txt; exit 1; }
+          for skill in doublecheck research-hound skill-vision agent-oracle prd-generator agent-reach engineering-loop; do
+            grep -q "$skill" skills.txt || { echo "Hermes does not list $skill"; cat skills.txt; exit 1; }
+          done
+      - name: Adding the packs again changes nothing; removing them takes only theirs
+        run: |
+          ./kit.sh add skills --root "$RUNNER_TEMP/coworker" --ui none | tee again.txt
+          test "$(grep -c '^  have ' again.txt)" = 9
+          ./kit.sh remove skills --root "$RUNNER_TEMP/coworker" --ui none
+          test ! -e "$RUNNER_TEMP/coworker/skills/upstream/doublecheck"
+          test -s "$RUNNER_TEMP/coworker/skills/research/agent-reach/SKILL.md"
+      - name: Add the workflow add-ons (Ponytail, Superpowers, Humanizer, Caveman, two Hermes plugins)
+        run: |
+          ./kit.sh add addons --root "$RUNNER_TEMP/coworker" --ui none
+          test -d "$RUNNER_TEMP/coworker/plugins/ponytail" && test -d "$RUNNER_TEMP/coworker/plugins/superpowers"
+          test -s "$RUNNER_TEMP/coworker/skills/upstream/caveman/SKILL.md"
+          ./kit.sh doctor --root "$RUNNER_TEMP/coworker" --ui none
       - name: Install log
         if: always()
         run: tail -n 200 "$RUNNER_TEMP/coworker/logs/kit.log" || true

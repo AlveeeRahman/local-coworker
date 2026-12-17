@@ -4,6 +4,10 @@
 
 First public version.
 
+- Skill packs: nine skills from five repositories, each fetched at a pinned commit, with a question in the installer and `kit add skills` / `kit remove skills`. The `agent-reach` research skill ships with the kit.
+- `sudo` is hidden from the Hermes installer the kit runs, and a missing `libatomic` stops the install with the command to run.
+- The Qwen4 catalogue entry pins the upstream revision the measurements were made with.
+
 - One-script install of Hermes Agent with local models, project memory, browser control, desktop control, spoken replies and voice typing.
 - Full-screen terminal installer (Python `curses`), with whiptail, plain-prompt and answers-file alternatives, and a review step that lets you change answers.
 - Engine choice: Tandem.cpp, or Hermes's own llama.cpp.

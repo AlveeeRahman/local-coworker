@@ -155,6 +155,21 @@ def run(ctx: Context, live: bool = False) -> list[tuple[str, str, str, str]]:
         add(PASS if vision else FAIL, "a model that reads images, for desktop control",
             ", ".join(sorted(set(vision))) or "none",
             "" if vision else "run: kit add model   and choose one that reads images")
+    # --- skill packs
+    wanted = (components.get("skills") or {}).get("installed") or []
+    if wanted:
+        from .stages import skill_name
+        broken = []
+        for name in wanted:
+            page = root / "skills" / "upstream" / name / "SKILL.md"
+            try:
+                if skill_name(page.read_text(encoding="utf-8", errors="replace")) != name:
+                    broken.append(name)
+            except OSError:
+                broken.append(name)
+        add(PASS if not broken else FAIL, "skill packs installed",
+            f"{len(wanted) - len(broken)} of {len(wanted)} skills" + (f"; missing or damaged: {', '.join(broken)}" if broken else ""),
+            "" if not broken else "run: kit add skills")
     # --- voice
     tts = config.get("tts") or {}
     if tts.get("provider") == "qwen3-tts":

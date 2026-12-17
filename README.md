@@ -39,7 +39,7 @@ Everything goes into one folder (default `~/coworker`) plus five links in `~/.lo
 | | Look for others | Only if nothing recommended fits |
 | | Read images and screenshots | Yes |
 | Cloud keys | Anthropic, OpenAI, OpenRouter, Gemini, Hugging Face token | None |
-| Tools | Memory, add-ons, browser | On |
+| Tools | Memory, add-ons, skill packs, browser | On |
 | | Desktop control, spoken replies, voice typing, trace log, start at login | Off |
 | Voice | Which voice speaks, which model listens | Qwen3-TTS, Nemotron |
 | Review | Install, change something, or cancel | |
@@ -58,7 +58,8 @@ kit doctor                      # what works, what does not, and the command tha
 kit doctor --live               # also loads the default model and asks it to answer
 kit default <id> --effort low   # the default model and how hard it thinks
 kit add model                   # from the catalogue, or: kit add model hf.co/user/repo:Q4_K_M
-kit add desktop                 # also: browser, voice, listen, traces, addons, key, engine, service
+kit add desktop                 # also: browser, voice, listen, traces, addons, skills, key, engine, service
+kit add skills doublecheck pm-ba # only some skill packs; `kit remove skills` takes them out again
 kit add listen --asr whisper-small    # a different recogniser; kit add voice --tts piper
 kit remove model <id>           # also: browser, desktop, voice
 kit models catalog              # the tested models, judged for this machine
@@ -94,6 +95,7 @@ A browser or desktop request is an ordinary message: "open example.com and tell 
 | Spoken replies | Qwen3-TTS 1.7B on the CPU (default), or Piper, or KittenTTS | hash-locked packages; weights by commit and SHA-256 |
 | Voice typing | Nemotron streaming 0.6B on the CPU (default, English), or Whisper base to large-v3 turbo | hash-locked packages; model by commit and SHA-256 |
 | Add-ons | Ponytail, Superpowers, Humanizer, Caveman; Hermes's `advanced-delegation` and `obsidian` plugins | commit |
+| Skill packs | Nine skills from five repositories (listed below) | commit |
 | Model advice | [llmfit](https://github.com/AlexsJones/llmfit), only when you ask for suggestions | version (see SECURITY.md) |
 | Trace log | NVIDIA NeMo Relay, built into Hermes, writing to a local file | configuration only |
 
@@ -103,13 +105,28 @@ The desktop-control patches ship with this project whatever happens upstream. Wh
 
 ### Skills and plugins this project adds
 
-Three skills, two plugins. That is all; nothing from anyone's personal setup is included.
+Four skills and two plugins ship in this repository. Nothing from anyone's personal setup is included.
 
 | Name | Kind | What it does |
 |---|---|---|
 | `engineering-loop` | skill | Reproduce, change, verify, and leave evidence, without waiting for a prompt between steps |
 | `project-brain` | skill and plugin | Per-project memory: recalls relevant notes at the start of a turn, saves decisions on request |
 | `desktop-control` | skill and plugin | When to use the browser tools or the desktop tools, and how to act safely; keeps the desktop bar in step with the chat |
+| `agent-reach` | skill | Web research on a budget: search, read at most five pages, verify, save a note. Adapted for Hermes from [Agent-Reach](https://github.com/Panniantong/Agent-Reach) (MIT) |
+
+### Skill packs
+
+Fetched at install time from their own repositories, each at a pinned commit, and put in `skills/upstream/` with the licence and a note of where they came from. The installer asks which packs you want; all are on by default.
+
+| Pack | Skills | For | From |
+|---|---|---|---|
+| `doublecheck` | `doublecheck` | Checking an answer's claims against sources it can link | [github/awesome-copilot](https://github.com/github/awesome-copilot/tree/main/skills/doublecheck), MIT |
+| `research-hound` | `research-hound` | Literature review, citation checks, scientific writing and evaluation | [AlveeeRahman/research-hound](https://github.com/AlveeeRahman/research-hound), MIT |
+| `skill-vision` | `skill-vision` | Validating, testing and scoring agent skills | [AlveeeRahman/skill-vision](https://github.com/AlveeeRahman/skill-vision), MIT |
+| `agent-oracle` | `agent-oracle` | Designing and debugging multi-agent and long-running agent systems | [AlveeeRahman/agent-oracle](https://github.com/AlveeeRahman/agent-oracle), MIT |
+| `pm-ba` | `market-research`, `meeting-synthesizer`, `prd-generator`, `stakeholder-updates`, `user-story-writer` | Product and business-analysis writing | [luckybajaj22031996/pm-ba-claude-skills](https://github.com/luckybajaj22031996/pm-ba-claude-skills), MIT |
+
+All nine load through Hermes's own skill reader and pass its skill scanner without a blocking finding (`skill-vision` is rated *caution* because its security scorer names dangerous functions in order to look for them). The five `pm-ba` skills were written for claude.ai and point at folders that only exist there, so the installer adds a short "Running on Hermes" note to each. `doublecheck`, `market-research` and `agent-reach` need Hermes's web search to be set up. A skill of the same name that your install already has is left alone.
 
 ### The Hermes patch
 
@@ -153,7 +170,8 @@ Not tested:
 
 - **A complete local-model install on a clean machine.** The engine build, desktop-control build and model downloads have only been dry-run outside the machine they were developed on. Expect to fix something the first time.
 - Any GPU other than the RTX 4000 Ada, any AMD or Intel GPU, Wayland, macOS, Windows.
-- The spoken-replies stage and the add-ons stage as the kit runs them.
+- The spoken-replies stage as the kit runs it. The add-ons and skill-packs stages run only in CI, not on the test host.
+- Any of the nine pack skills in a real conversation. They load and scan clean; nobody has yet asked the agent to use one.
 - Voice typing from a live microphone. Recorded audio was transcribed; `/voice on` in the chat was not exercised.
 - Models found through llmfit or Hugging Face: the kit checks that they fit and have a chat template, not that they call tools well.
 

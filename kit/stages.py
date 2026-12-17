@@ -12,13 +12,14 @@ import re
 import shlex
 import shutil
 import tempfile
+import zipfile
 from pathlib import Path
 
 from . import catalog, cloud, fit, hf, profiles
 from .context import Context
 from .util import KitError, download, human, output, safe_text, say, sha256_file, step, warn, which
 
-LAUNCH_SKILLS = ["engineering-loop", "obsidian", "project-brain"]
+LAUNCH_SKILLS = ["engineering-loop", "obsidian", "project-brain", "agent-reach"]
 LAUNCHERS = ["engineering-loop", "project-brain", "deskdive-local", "qwen3-tts-say.py"]
 
 
@@ -466,7 +467,8 @@ def stage_overlay(ctx: Context) -> None:
     ctx.runner.write(ctx.root / "bin" / ".launch-skills", ",".join(launch_skills(ctx)) + "\n")
     for name in ("__init__.py", "brain.py", "plugin.yaml"):
         ctx.runner.copy(overlay / "plugins" / "project-brain" / name, ctx.root / "plugins" / "project-brain" / name)
-    for skill in ("software-development/engineering-loop", "software-development/project-brain"):
+    for skill in ("software-development/engineering-loop", "software-development/project-brain",
+                  "research/agent-reach"):
         ctx.runner.copy(overlay / "skills" / skill, ctx.root / "skills" / skill)
     ctx.runner.copy(overlay / "checks", ctx.root / "checks")
     soul = ctx.root / "SOUL.md"
@@ -647,6 +649,192 @@ def stage_addons(ctx: Context) -> None:
                                                        "superpowers": {"allow_tool_override": False}}}},
                       "append": {"plugins.enabled": enabled}})
     ctx.mark("addons")
+
+
+# --------------------------------------------------------------------------- skill packs
+# What a skill written for claude.ai needs to be told when it runs on Hermes: its
+# sandbox paths and two of its tools do not exist here.
+CLAUDE_AI_NOTE = """
+## Running on Hermes
+
+This skill was written for claude.ai. On Hermes:
+
+- There is no `/mnt` folder. Save files in the current working folder unless the user names another, and tell the user the full path where the text says to call `present_files`.
+- `/mnt/skills/public/docx/SKILL.md` does not exist here. If a `docx` skill is listed, read it with `skill_view`. Otherwise write the document as Markdown, or build the .docx with `python-docx` when it is installed, and say which you did.
+- Where the text says `web_fetch`, use `web_extract`.
+"""
+SKILL_LIMITS = {"files": 400, "bytes": 8 << 20}
+
+
+def _plain_files(folder: Path):
+    """Regular files under ``folder``, relative, skipping links and version-control folders."""
+    for path in sorted(folder.rglob("*")):
+        relative = path.relative_to(folder)
+        if ".git" in relative.parts or path.is_symlink() or not path.is_file():
+            continue
+        if any((folder / Path(*relative.parts[:depth])).is_symlink() for depth in range(1, len(relative.parts))):
+            continue
+        yield relative
+
+
+def _copy_plain(source: Path, target: Path, budget: dict) -> None:
+    """Copy ``source`` (a file or a folder) to ``target``. Links are never followed or kept."""
+    if source.is_symlink():
+        return
+    files = [(source, target)] if source.is_file() else [(source / rel, target / rel) for rel in _plain_files(source)]
+    for origin, copy in files:
+        budget["files"] += 1
+        budget["bytes"] += origin.stat().st_size
+        if budget["files"] > SKILL_LIMITS["files"] or budget["bytes"] > SKILL_LIMITS["bytes"]:
+            raise KitError(f"the skill is larger than a skill should be (over {SKILL_LIMITS['files']} files or "
+                           f"{human(SKILL_LIMITS['bytes'])}); refusing it")
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(origin, copy)
+
+
+def _unpack_skill(archive: Path, target: Path, budget: dict) -> None:
+    """Unpack a ``.skill`` file (a zip holding one skill). Paths that leave the folder are refused."""
+    try:
+        bundle = zipfile.ZipFile(archive)
+    except (OSError, zipfile.BadZipFile) as error:
+        raise KitError(f"{archive.name} is not a readable .skill archive: {error}")
+    with bundle:
+        entries = [item for item in bundle.infolist() if not item.is_dir()]
+        names = [item.filename for item in entries]
+        # Some tools wrap the skill in one folder. Take that folder as the skill.
+        top = {name.split("/", 1)[0] for name in names}
+        prefix = top.pop() + "/" if len(top) == 1 and all("/" in name for name in names) else ""
+        for item in entries:
+            name = item.filename[len(prefix):]
+            parts = Path(name).parts
+            link = (item.external_attr >> 16) & 0o170000 == 0o120000
+            if not name or name.startswith("/") or ".." in parts or "\\" in name or link:
+                raise KitError(f"{archive.name} holds an entry that is not a plain file inside the skill "
+                               f"({safe_text(item.filename)!r}); refusing it")
+            budget["files"] += 1
+            budget["bytes"] += item.file_size
+            if budget["files"] > SKILL_LIMITS["files"] or budget["bytes"] > SKILL_LIMITS["bytes"]:
+                raise KitError(f"{archive.name} is larger than a skill should be; refusing it")
+            copy = target / name
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            with bundle.open(item) as stream:
+                data = stream.read(SKILL_LIMITS["bytes"] + 1)
+            if len(data) != item.file_size:
+                raise KitError(f"{archive.name}: {safe_text(name)!r} is not the size the archive says; refusing it")
+            copy.write_bytes(data)
+
+
+def skill_name(text: str) -> str:
+    """The ``name:`` in a SKILL.md's front matter, or '' when there is none."""
+    head = re.match(r"---\s*\n(.*?)\n---\s*(\n|$)", text, flags=re.S)
+    found = re.search(r"^name:\s*[\"']?([^\"'\n#]+?)[\"']?\s*$", head.group(1), flags=re.M) if head else None
+    return found.group(1).strip() if found else ""
+
+
+def build_skill(source: Path, pack: dict, spec: dict, staged: Path, stamp: str) -> None:
+    """Assemble one skill of a pack in ``staged`` from the checkout at ``source``. Touches nothing else."""
+    budget = {"files": 0, "bytes": 0}
+    if spec.get("archive"):
+        _unpack_skill(source / spec["archive"], staged, budget)
+    else:
+        base = source if spec.get("from", ".") == "." else source / spec["from"]
+        if not base.is_dir():
+            raise KitError(f"{spec['name']}: the folder {spec.get('from')} is not in the pinned commit")
+        for entry in spec.get("keep") or sorted(item.name for item in base.iterdir() if item.name != ".git"):
+            if (base / entry).exists():
+                _copy_plain(base / entry, staged / entry, budget)
+    page = staged / "SKILL.md"
+    if not page.is_file():
+        raise KitError(f"{spec['name']}: no SKILL.md was found, so this is not a skill")
+    text = page.read_text(encoding="utf-8", errors="replace")
+    if skill_name(text) != spec["name"]:
+        raise KitError(f"{spec['name']}: its SKILL.md names itself {safe_text(skill_name(text))!r}; refusing it")
+    if pack.get("written_for") == "claude.ai" and "## Running on Hermes" not in text:
+        end = re.match(r"---\s*\n.*?\n---\s*\n", text, flags=re.S).end()
+        page.write_text(text[:end].rstrip("\n") + "\n\n" + CLAUDE_AI_NOTE.strip() + "\n\n" + text[end:].lstrip("\n"),
+                        encoding="utf-8")
+    licence = next((source / name for name in ("LICENSE", "LICENSE.md", "LICENSE.txt") if (source / name).is_file()), None)
+    if licence and not (staged / "LICENSE").exists():
+        shutil.copyfile(licence, staged / "LICENSE")
+    (staged / "UPSTREAM.md").write_text(stamp, encoding="utf-8")
+
+
+def _skill_elsewhere(ctx: Context, name: str, target: Path) -> Path | None:
+    """A skill of this name that the install already has somewhere other than ``target``."""
+    for page in (ctx.root / "skills").glob(f"**/{name}/SKILL.md"):
+        if page.parent != target and len(page.relative_to(ctx.root / "skills").parts) <= 4:
+            return page.parent
+    return None
+
+
+def _fetch_commit(ctx: Context, repo: str, commit: str, target: Path, sparse: list[str] | None = None) -> None:
+    """Check out exactly ``commit`` of ``repo`` in ``target``, fetching only that commit
+    and, with ``sparse``, only those folders (plus the files at the top)."""
+    _git(ctx, "init", "--quiet", target)
+    _git(ctx, "remote", "add", "origin", repo, cwd=target)
+    if sparse:
+        _git(ctx, "sparse-checkout", "set", "--cone", *sparse, cwd=target)
+    _git(ctx, "fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", commit, cwd=target)
+    _git(ctx, "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", "FETCH_HEAD", cwd=target)
+    if not ctx.runner.dry_run and _head(target) != commit:
+        raise KitError(f"{repo} did not give the pinned commit {commit[:12]}; nothing from it was installed")
+
+
+def stage_skills(ctx: Context) -> None:
+    packs = ctx.pins["skill-packs"]
+    wanted = ctx.options.get("skill_packs") or list(packs)
+    unknown = [name for name in wanted if name not in packs]
+    if unknown:
+        raise KitError(f"unknown skill pack: {', '.join(safe_text(name) for name in unknown)}. "
+                       f"There are: {', '.join(packs)}")
+    step("Skill packs (" + ", ".join(wanted) + ")")
+    home = ctx.root / "skills" / "upstream"
+    installed = list((ctx.state().get("components", {}).get("skills") or {}).get("installed") or [])
+    for pack_name in wanted:
+        pack = packs[pack_name]
+        todo = []
+        for spec in pack["skills"]:
+            target = home / spec["name"]
+            other = None if ctx.runner.dry_run else _skill_elsewhere(ctx, spec["name"], target)
+            if target.joinpath("SKILL.md").exists():
+                say(f"  have {spec['name']}")
+                installed.append(spec["name"])
+            elif other:
+                say(f"  {spec['name']}: this install already has a skill of that name at {other}; left alone")
+            else:
+                todo.append(spec)
+        if not todo:
+            continue
+        if ctx.runner.dry_run:
+            _fetch_commit(ctx, pack["repo"], pack["commit"], Path(f"<tmp>/{pack_name}"), pack.get("sparse"))
+            continue
+        (ctx.root / "cache").mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=ctx.root / "cache") as tmp:
+            source = Path(tmp) / "source"
+            _fetch_commit(ctx, pack["repo"], pack["commit"], source, pack.get("sparse"))
+            stamp = f"{pack['repo']} · {pack['commit']} · {pack.get('license', 'see LICENSE')}\n"
+            for spec in todo:
+                # Built beside the install and moved in with one rename, as the add-ons are.
+                staged = Path(tmp) / "staged" / spec["name"]
+                build_skill(source, pack, spec, staged, stamp)
+                (home / spec["name"]).parent.mkdir(parents=True, exist_ok=True)
+                os.replace(staged, home / spec["name"])
+                installed.append(spec["name"])
+                say(f"  installed {spec['name']} (from {pack_name} at {pack['commit'][:10]})")
+    ctx.mark("skills", installed=sorted(set(installed)))
+
+
+def remove_skills(ctx: Context) -> None:
+    """Take out the skills the packs put in. A skill the user changed is still theirs to keep: only
+    folders that carry the kit's UPSTREAM.md stamp are removed."""
+    home = ctx.root / "skills" / "upstream"
+    known = {spec["name"] for pack in ctx.pins["skill-packs"].values() for spec in pack["skills"]}
+    for name in sorted(known):
+        folder = home / name
+        if folder.joinpath("UPSTREAM.md").is_file() and not folder.is_symlink():
+            say(f"  removing {folder}")
+            if not ctx.runner.dry_run:
+                shutil.rmtree(folder)
 
 
 # --------------------------------------------------------------------------- browser
@@ -992,7 +1180,7 @@ def stage_service(ctx: Context) -> None:
 
 STAGES = {
     "hermes": stage_hermes, "engine": stage_engine, "models": stage_models, "keys": stage_keys,
-    "overlay": stage_overlay, "addons": stage_addons, "browser": stage_browser, "desktop": stage_desktop,
+    "overlay": stage_overlay, "addons": stage_addons, "skills": stage_skills, "browser": stage_browser, "desktop": stage_desktop,
     "voice": stage_voice, "listen": stage_listen, "traces": stage_traces, "roles": stage_roles,
     "service": stage_service,
 }
