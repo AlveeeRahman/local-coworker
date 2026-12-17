@@ -5,84 +5,186 @@
     {
       "job": "Changing code",
       "entries": [
-        {"name": "engineering-loop", "present": "skills/*/engineering-loop/SKILL.md",
-         "role": "the default for any code task: reproduce, change, verify, leave evidence"},
-        {"name": "ponytail", "present": "plugins/ponytail",
-         "role": "when the smallest change that solves it is wanted, or the user says \"simplest\", \"yagni\" or complains of over-engineering"},
-        {"name": "superpowers", "present": "plugins/superpowers",
-         "role": "its `systematic-debugging` when a bug resists the direct approach, and `test-driven-development` when the user asks for tests first"},
-        {"name": "ast-grep", "present": "skills/*/ast-grep/SKILL.md",
-         "role": "searching or rewriting code by its structure across many files, where a text search would match too much"}
+        {
+          "name": "engineering-loop",
+          "present": "skills/*/engineering-loop/SKILL.md",
+          "role": "the default for any code task: reproduce, change, verify, leave evidence"
+        },
+        {
+          "name": "ponytail",
+          "present": "plugins/ponytail",
+          "role": "when the smallest change that solves it is wanted, or the user says \"simplest\", \"yagni\" or complains of over-engineering"
+        },
+        {
+          "name": "superpowers",
+          "present": "plugins/superpowers",
+          "role": "its `systematic-debugging` when a bug resists the direct approach, and `test-driven-development` when the user asks for tests first"
+        },
+        {
+          "name": "ast-grep",
+          "present": "skills/*/ast-grep/SKILL.md",
+          "role": "searching or rewriting code by its structure across many files, where a text search would match too much"
+        }
       ]
     },
     {
       "job": "Planning before building",
       "entries": [
-        {"name": "grill-me", "present": "skills/*/grill-me/SKILL.md",
-         "role": "question the user about a plan until the open decisions are settled, before any code"},
-        {"name": "planning-with-files", "present": "plugins/planning-with-files",
-         "role": "work that will outlast one context: `/pwf` keeps the plan, findings and progress in files in the project, and the plan is shown to you each turn"},
-        {"name": "superpowers", "present": "plugins/superpowers",
-         "role": "its `writing-plans` and `executing-plans` when the user asks for a written implementation plan carried out step by step; not together with planning-with-files on the same task"}
+        {
+          "name": "grill-me",
+          "present": "skills/*/grill-me/SKILL.md",
+          "role": "question the user about a plan until the open decisions are settled, before any code"
+        },
+        {
+          "name": "planning-with-files",
+          "present": "plugins/planning-with-files",
+          "role": "work that will outlast one context: `/pwf` keeps the plan, findings and progress in files in the project, and the plan is shown to you each turn"
+        },
+        {
+          "name": "superpowers",
+          "present": "plugins/superpowers",
+          "role": "its `writing-plans` and `executing-plans` when the user asks for a written implementation plan carried out step by step; not together with planning-with-files on the same task"
+        }
       ]
     },
     {
       "job": "Looking things up and checking facts",
       "entries": [
-        {"name": "agent-reach", "present": "skills/*/agent-reach/SKILL.md",
-         "role": "the default for anything on the live web: search, read at most five pages, verify, save a note"},
-        {"name": "doublecheck", "present": "skills/*/doublecheck/SKILL.md",
-         "role": "checking the claims in an answer or a document that already exists, with a source for each"},
-        {"name": "research-hound", "present": "skills/*/research-hound/SKILL.md",
-         "role": "academic work in any field: literature review, citation checks, critique of a study, peer review"},
-        {"name": "research-paper-writing", "present": "skills/*/research-paper-writing/SKILL.md",
-         "role": "writing a machine-learning conference paper from experiments to submission, and only that"},
-        {"name": "llm-wiki", "present": "skills/*/llm-wiki/SKILL.md",
-         "role": "building a linked markdown knowledge base out of sources the user gives; project decisions still go to project memory"}
+        {
+          "name": "agent-reach",
+          "present": "skills/*/agent-reach/SKILL.md",
+          "role": "the default for anything on the live web: search, read at most five pages, verify, save a note"
+        },
+        {
+          "name": "doublecheck",
+          "present": "skills/*/doublecheck/SKILL.md",
+          "role": "checking the claims in an answer or a document that already exists, with a source for each"
+        },
+        {
+          "name": "research-hound",
+          "present": "skills/*/research-hound/SKILL.md",
+          "role": "academic work in any field: literature review, citation checks, critique of a study, peer review"
+        },
+        {
+          "name": "research-paper-writing",
+          "present": "skills/*/research-paper-writing/SKILL.md",
+          "role": "writing a machine-learning conference paper from experiments to submission, and only that"
+        },
+        {
+          "name": "llm-wiki",
+          "present": "skills/*/llm-wiki/SKILL.md",
+          "role": "building a linked markdown knowledge base out of sources the user gives; project decisions still go to project memory"
+        }
       ]
     },
     {
       "job": "Writing and editing prose",
       "entries": [
-        {"name": "humanizer", "present": "skills/*/humanizer/SKILL.md",
-         "role": "the default when a draft should read as a person wrote it"},
-        {"name": "avoid-ai-writing", "present": "skills/*/avoid-ai-writing/SKILL.md",
-         "role": "when the user wants a report of which AI patterns a text contains, or a check by its rule-based detector, rather than only a rewrite"},
-        {"name": "humanizer-upstream", "present": "skills/*/humanizer-upstream/SKILL.md",
-         "role": "a second, stricter rewriting pass when the user asks for one after humanizer"},
-        {"name": "caveman", "present": "skills/*/caveman/SKILL.md",
-         "role": "your own replies kept terse, only when the user asks for brevity; it is a voice, not an editor"},
-        {"name": "prd-generator", "present": "skills/*/prd-generator/SKILL.md",
-         "role": "product documents, each by its own skill: `prd-generator`, `user-story-writer`, `stakeholder-updates`, `meeting-synthesizer`, `market-research`"}
+        {
+          "name": "humanizer",
+          "present": "skills/*/humanizer/SKILL.md",
+          "role": "the default when a draft should read as a person wrote it"
+        },
+        {
+          "name": "avoid-ai-writing",
+          "present": "skills/*/avoid-ai-writing/SKILL.md",
+          "role": "when the user wants a report of which AI patterns a text contains, or a check by its rule-based detector, rather than only a rewrite"
+        },
+        {
+          "name": "humanizer-upstream",
+          "present": "skills/*/humanizer-upstream/SKILL.md",
+          "role": "a second, stricter rewriting pass when the user asks for one after humanizer"
+        },
+        {
+          "name": "caveman",
+          "present": "skills/*/caveman/SKILL.md",
+          "role": "your own replies kept terse, only when the user asks for brevity; it is a voice, not an editor"
+        },
+        {
+          "name": "prd-generator",
+          "present": "skills/*/prd-generator/SKILL.md",
+          "role": "product documents, each by its own skill: `prd-generator`, `user-story-writer`, `stakeholder-updates`, `meeting-synthesizer`, `market-research`"
+        }
+      ]
+    },
+    {
+      "job": "Office files and PDFs",
+      "entries": [
+        {
+          "name": "docx",
+          "present": "skills/*/docx/SKILL.md",
+          "role": "creating or editing a file, each format by its own skill: `docx` for Word, `pptx` for PowerPoint, `xlsx` for Excel, `pdf` for PDF; the product-document skills hand their .docx output to `docx`"
+        }
+      ]
+    },
+    {
+      "job": "Security review",
+      "entries": [
+        {
+          "name": "security-best-practices",
+          "present": "skills/*/security-best-practices/SKILL.md",
+          "role": "the default when asked to review Python, JavaScript or Go code for security"
+        },
+        {
+          "name": "security-threat-model",
+          "present": "skills/*/security-threat-model/SKILL.md",
+          "role": "when asked for a threat model of a repository: trust boundaries, assets, abuse paths"
+        },
+        {
+          "name": "hermes-security",
+          "present": "plugins/hermes-security",
+          "role": "a full audit of a repository with several reviewers and an exported report, only when the user asks for an audit; it is slow"
+        }
       ]
     },
     {
       "job": "Remembering",
       "entries": [
-        {"name": "project-brain", "present": "plugins/project-brain",
-         "role": "the memory for decisions and facts about a project; relevant notes arrive at the start of a turn"},
-        {"name": "obsidian", "present": "plugins/obsidian",
-         "role": "reading or editing a named note in the vault directly"},
-        {"name": "hermes-lcm", "present": "plugins/hermes-lcm",
-         "role": "finding detail from earlier in this same long conversation after it was compacted (`lcm_grep`, `lcm_expand`); it is not project memory"}
+        {
+          "name": "project-brain",
+          "present": "plugins/project-brain",
+          "role": "the memory for decisions and facts about a project; relevant notes arrive at the start of a turn"
+        },
+        {
+          "name": "obsidian",
+          "present": "plugins/obsidian",
+          "role": "reading or editing a named note in the vault directly"
+        },
+        {
+          "name": "hermes-lcm",
+          "present": "plugins/hermes-lcm",
+          "role": "finding detail from earlier in this same long conversation after it was compacted (`lcm_grep`, `lcm_expand`); it is not project memory"
+        }
       ]
     },
     {
       "job": "Other agents and skills",
       "entries": [
-        {"name": "advanced-delegation", "present": "plugins/advanced-delegation",
-         "role": "sending a subtask to a subagent on a named model route"},
-        {"name": "agent-oracle", "present": "skills/*/agent-oracle/SKILL.md",
-         "role": "designing or debugging a multi-agent or long-running agent system"},
-        {"name": "skill-vision", "present": "skills/*/skill-vision/SKILL.md",
-         "role": "validating and scoring a skill before it is used or shared"}
+        {
+          "name": "advanced-delegation",
+          "present": "plugins/advanced-delegation",
+          "role": "sending a subtask to a subagent on a named model route"
+        },
+        {
+          "name": "agent-oracle",
+          "present": "skills/*/agent-oracle/SKILL.md",
+          "role": "designing or debugging a multi-agent or long-running agent system"
+        },
+        {
+          "name": "skill-vision",
+          "present": "skills/*/skill-vision/SKILL.md",
+          "role": "validating and scoring a skill before it is used or shared"
+        }
       ]
     },
     {
       "job": "The screen and the web browser",
       "entries": [
-        {"name": "desktop-control", "present": "skills/*/desktop-control/SKILL.md",
-         "role": "says when to use the browser tools and when the desktop tools, and how to act safely with either"}
+        {
+          "name": "desktop-control",
+          "present": "skills/*/desktop-control/SKILL.md",
+          "role": "says when to use the browser tools and when the desktop tools, and how to act safely with either"
+        }
       ]
     }
   ]

@@ -275,6 +275,60 @@ class Dependencies(unittest.TestCase):
                          ["core"])
 
 
+class Retries(unittest.TestCase):
+    """A busy server is asked again; a refusal is not."""
+
+    def answers(self, *replies):
+        import urllib.error
+        calls = []
+
+        def fake_open(request, timeout=None):
+            calls.append(request.full_url)
+            reply = replies[min(len(calls), len(replies)) - 1]
+            if isinstance(reply, int):
+                raise urllib.error.HTTPError(request.full_url, reply, "busy", {"Retry-After": "1"}, None)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        return calls, fake_open
+
+    def run_with(self, *replies):
+        from kit import util
+        calls, fake_open = self.answers(*replies)
+        waits = []
+        with mock.patch.object(util._OPENER, "open", fake_open), mock.patch.object(util, "_sleep", waits.append), \
+                mock.patch.object(util, "warn", lambda text: None):
+            try:
+                return util.open_url("https://example.org/file"), calls, waits
+            except Exception as error:   # noqa: BLE001 - the test inspects it
+                return error, calls, waits
+
+    def test_a_rate_limit_is_retried_and_then_succeeds(self):
+        result, calls, waits = self.run_with(429, 503, "the reply")
+        self.assertEqual(result, "the reply")
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(waits, [1.0, 1.0])          # the server's Retry-After, not our default
+
+    def test_a_dropped_connection_is_retried(self):
+        result, calls, waits = self.run_with(ConnectionResetError("reset"), "the reply")
+        self.assertEqual(result, "the reply")
+        self.assertEqual(waits, [2])
+
+    def test_not_found_and_forbidden_are_final(self):
+        import urllib.error
+        for code in (404, 403, 401):
+            result, calls, waits = self.run_with(code)
+            self.assertIsInstance(result, urllib.error.HTTPError)
+            self.assertEqual((len(calls), waits), (1, []))
+
+    def test_it_gives_up_after_a_few_tries(self):
+        import urllib.error
+        from kit import util
+        result, calls, waits = self.run_with(503)
+        self.assertIsInstance(result, urllib.error.HTTPError)
+        self.assertEqual(len(calls), len(util.RETRY_WAITS) + 1)
+
+
 class Launcher(unittest.TestCase):
     def test_a_folder_called_kit_where_you_stand_is_not_run(self):
         """`kit` must run its own code whatever the current folder holds."""

@@ -252,6 +252,57 @@
           "why": "kit doctor looks for a running engine"
         }
       ]
+    },
+    "sandbox": {
+      "what": "The bubblewrap sandbox plugin",
+      "needs": [
+        {
+          "command": "bwrap",
+          "min": "0.9",
+          "apt": "bubblewrap",
+          "dnf": "bubblewrap",
+          "why": "the sandbox itself; it must also be allowed to create user namespaces"
+        },
+        {
+          "command": "prlimit",
+          "apt": "util-linux",
+          "dnf": "util-linux",
+          "why": "memory, CPU and process limits inside the sandbox"
+        },
+        {
+          "command": "sysctl",
+          "apt": "procps",
+          "dnf": "procps-ng",
+          "optional": true,
+          "why": "explaining why a sandbox would not start"
+        }
+      ]
+    },
+    "documents": {
+      "what": "The document skills (used by the agent, not by the installer)",
+      "needs": [
+        {
+          "command": "soffice",
+          "apt": "libreoffice",
+          "dnf": "libreoffice",
+          "optional": true,
+          "why": "converting and recalculating Office files"
+        },
+        {
+          "command": "pandoc",
+          "apt": "pandoc",
+          "dnf": "pandoc",
+          "optional": true,
+          "why": "reading and converting Word documents"
+        },
+        {
+          "command": "pdftoppm",
+          "apt": "poppler-utils",
+          "dnf": "poppler-utils",
+          "optional": true,
+          "why": "turning PDF pages into images"
+        }
+      ]
     }
   }
 }

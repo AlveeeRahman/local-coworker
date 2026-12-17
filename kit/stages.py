@@ -768,9 +768,11 @@ def build_skill(source: Path, pack: dict, spec: dict, staged: Path, stamp: str) 
     text = page.read_text(encoding="utf-8", errors="replace")
     if skill_name(text) != spec["name"]:
         raise KitError(f"{spec['name']}: its SKILL.md names itself {safe_text(skill_name(text))!r}; refusing it")
-    if pack.get("written_for") == "claude.ai" and "## Running on Hermes" not in text:
+    note = CLAUDE_AI_NOTE.strip() if pack.get("written_for") == "claude.ai" else (
+        "## Running on Hermes\n\n" + pack["hermes_note"] if pack.get("hermes_note") else "")
+    if note and "## Running on Hermes" not in text:
         end = re.match(r"---\s*\n.*?\n---\s*\n", text, flags=re.S).end()
-        page.write_text(text[:end].rstrip("\n") + "\n\n" + CLAUDE_AI_NOTE.strip() + "\n\n" + text[end:].lstrip("\n"),
+        page.write_text(text[:end].rstrip("\n") + "\n\n" + note + "\n\n" + text[end:].lstrip("\n"),
                         encoding="utf-8")
     licence = next((folder / name for folder in (source, source.parent)
                     for name in ("LICENSE", "LICENSE.md", "LICENSE.txt") if (folder / name).is_file()), None)
@@ -905,6 +907,23 @@ def build_plugin(source: Path, pack: dict, staged: Path, stamp: str) -> None:
     (staged / "UPSTREAM.md").write_text(stamp, encoding="utf-8")
 
 
+def sandbox_problem() -> str:
+    """Why the bubblewrap sandbox would not start here, or '' if a trial run works."""
+    import subprocess
+    try:
+        trial = subprocess.run(["bwrap", "--ro-bind", "/", "/", "--unshare-user", "--unshare-pid", "--dev", "/dev",
+                                "--proc", "/proc", "true"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return f"bwrap could not be run ({error})"
+    if trial.returncode == 0:
+        return ""
+    restricted = output(["sysctl", "-n", "kernel.apparmor_restrict_unprivileged_userns"]) == "1"
+    return ("a trial sandbox did not start: " + (trial.stderr.strip().splitlines() or ["no message"])[-1]
+            + ("\n  This system restricts unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns=1, "
+               "the default on Ubuntu 24.04 and later). The plugin's README explains how to allow them for bwrap: "
+               "https://github.com/NousResearch/hermes-official-plugins/tree/main/bubblewrap" if restricted else ""))
+
+
 def stage_plugins(ctx: Context) -> None:
     packs = ctx.pins["plugin-packs"]
     wanted = ctx.options.get("plugin_packs")
@@ -919,8 +938,24 @@ def stage_plugins(ctx: Context) -> None:
     for name in wanted:
         pack, target = packs[name], ctx.root / "plugins" / name
         skill_home = ctx.root / "skills" / "upstream"
+        if pack.get("requires") and not ctx.runner.dry_run:
+            # A plugin that changes how commands run is switched on only where it can work:
+            # a sandbox that cannot start would leave the agent unable to run anything.
+            lacking = deps.missing([pack["requires"]])
+            problem = ("it needs:\n" + deps.advice(lacking)) if lacking else (
+                sandbox_problem() if pack["requires"] == "sandbox" else "")
+            if problem:
+                raise KitError(f"{name} was not turned on, because it could not work here: {problem}\n"
+                               "Nothing was changed.")
         if target.joinpath("plugin.yaml").exists():
             say(f"  have {name}")
+        elif pack.get("catalog"):
+            # One of Hermes's own plugins: installed by Hermes's installer, at the commit pinned here.
+            done = ctx.hermes("plugins", "install", name, "--ref", pack["commit"], "--enable", "--yes-deps",
+                              check=False, capture=True)
+            if done is not None and done.returncode != 0:
+                raise KitError(f"Hermes could not install its {name} plugin:\n" + (done.stdout or "").strip()[-600:])
+            say(f"  installed {name} {pack.get('version', '')} (at {pack['commit'][:10]}, through Hermes's catalogue)")
         elif ctx.runner.dry_run:
             _fetch_commit(ctx, pack["repo"], pack["commit"], Path(f"<tmp>/{name}"), pack.get("sparse"))
         else:
@@ -948,6 +983,8 @@ def stage_plugins(ctx: Context) -> None:
         patch = dict(pack.get("config") or {})
         patch["append"] = {**(patch.get("append") or {}), "plugins.enabled": [name]}
         ctx.merge_config(patch)
+        if pack.get("env"):
+            cloud.set_env(ctx.root / ".env", pack["env"], dry_run=ctx.runner.dry_run)
         if pack.get("note"):
             warn(pack["note"])
         installed.append(name)
@@ -964,14 +1001,19 @@ def remove_plugins(ctx: Context, names: list[str] | None = None) -> list[str]:
         if name not in packs:
             raise KitError(f"unknown plugin: {safe_text(name)}. There are: {', '.join(packs)}")
         pack, folder = packs[name], ctx.root / "plugins" / name
-        if not folder.joinpath("UPSTREAM.md").is_file() or folder.is_symlink():
+        ours = folder.joinpath("UPSTREAM.md").is_file() or (pack.get("catalog") and folder.is_dir())
+        if not ours or folder.is_symlink():
             continue
+        # Settings first: a sandbox back end must stop being the back end before its plugin goes.
         patch = dict(pack.get("unconfig") or {})
         patch["drop"] = {"plugins.enabled": [name]}
         ctx.merge_config(patch)
         say(f"  removing {folder}")
+        if pack.get("catalog"):
+            ctx.hermes("plugins", "remove", name, check=False, capture=True)
         if not ctx.runner.dry_run:
-            shutil.rmtree(folder)
+            if folder.is_dir():
+                shutil.rmtree(folder)
             for spec in pack.get("skills") or []:
                 skill = ctx.root / "skills" / "upstream" / spec["name"]
                 if skill.joinpath("UPSTREAM.md").is_file() and not skill.is_symlink():

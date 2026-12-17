@@ -75,3 +75,19 @@ Generated from `dependencies.json` by `kit deps --markdown`; edit that file, not
 | `hf` |  |  | optional | noted by kit probe; the installer downloads models itself |
 | `pgrep` | procps | procps-ng | optional | kit doctor looks for a running engine |
 
+## The bubblewrap sandbox plugin (`sandbox`)
+
+| Needs | Ubuntu or Debian | Fedora | Required | Why |
+|---|---|---|---|---|
+| `bwrap` 0.9+ | bubblewrap | bubblewrap | yes | the sandbox itself; it must also be allowed to create user namespaces |
+| `prlimit` | util-linux | util-linux | yes | memory, CPU and process limits inside the sandbox |
+| `sysctl` | procps | procps-ng | optional | explaining why a sandbox would not start |
+
+## The document skills (used by the agent, not by the installer) (`documents`)
+
+| Needs | Ubuntu or Debian | Fedora | Required | Why |
+|---|---|---|---|---|
+| `soffice` | libreoffice | libreoffice | optional | converting and recalculating Office files |
+| `pandoc` | pandoc | pandoc | optional | reading and converting Word documents |
+| `pdftoppm` | poppler-utils | poppler-utils | optional | turning PDF pages into images |
+

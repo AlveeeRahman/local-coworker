@@ -203,14 +203,49 @@ class _SafeRedirects(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_SafeRedirects)
 
 
+# A server that is busy says so with one of these, and usually means "ask again shortly".
+BUSY = (429, 500, 502, 503, 504)
+RETRY_WAITS = (2, 6, 15, 30)
+
+
+def _retry_after(error, default: float) -> float:
+    """Seconds a busy server asked us to wait, capped so a bad header cannot stall an install."""
+    try:
+        asked = float((error.headers or {}).get("Retry-After", ""))
+    except (TypeError, ValueError):
+        return default
+    return min(max(asked, 1.0), 60.0)
+
+
 def open_url(url: str, *, token: str | None = None, headers: dict | None = None, timeout: float = 60):
-    """Open an https URL with the kit's redirect rules. The caller closes the reply."""
+    """Open an https URL with the kit's redirect rules. The caller closes the reply.
+
+    A busy or rate-limiting server (429, 5xx) and a dropped connection are tried
+    again a few times with growing pauses; any other answer is final.
+    """
     if urllib.parse.urlparse(url).scheme != "https":
         raise KitError(f"refusing a non-https address: {safe_text(url)}")
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
-    if token:
-        request.add_header("Authorization", f"Bearer {token}")
-    return _OPENER.open(request, timeout=timeout)
+    for wait in (*RETRY_WAITS, None):
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
+        if token:
+            request.add_header("Authorization", f"Bearer {token}")
+        try:
+            return _OPENER.open(request, timeout=timeout)
+        except urllib.error.HTTPError as error:
+            if error.code not in BUSY or wait is None:
+                raise
+            pause = _retry_after(error, wait)
+            warn(f"{urllib.parse.urlparse(url).hostname} answered HTTP {error.code}; trying again in {pause:.0f} s")
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError) as error:
+            if wait is None:
+                raise
+            pause = wait
+            warn(f"could not reach {urllib.parse.urlparse(url).hostname} ({error}); trying again in {pause:.0f} s")
+        _sleep(pause)
+
+
+def _sleep(seconds: float) -> None:
+    time.sleep(seconds)
 
 
 def _http_error(url: str, error: Exception) -> KitError:

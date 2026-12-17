@@ -66,7 +66,8 @@
   },
   "hermes-plugins": {
     "advanced-delegation": "a2cd37a61a887b9f82125be046bb7e096e349610",
-    "obsidian": "a53f5910cd68e7bad88ea52f2f4eb95b9aa40800"
+    "obsidian": "a53f5910cd68e7bad88ea52f2f4eb95b9aa40800",
+    "agent-importers": "f814c83d070944b376f16b20379867d64cef3d4b"
   },
   "qwen-tts": {
     "pypi": "qwen-tts==0.1.1",
@@ -367,6 +368,57 @@
           "from": "plugins/avoid-ai-writing/skills/avoid-ai-writing"
         }
       ]
+    },
+    "documents": {
+      "about": "create and edit Word, PowerPoint, Excel and PDF files on this machine",
+      "repo": "https://github.com/anthropics/skills.git",
+      "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "license": "Apache-2.0",
+      "sparse": [
+        "skills/docx",
+        "skills/pptx",
+        "skills/xlsx",
+        "skills/pdf"
+      ],
+      "hermes_note": "This skill was written for a sandbox where its tools are already installed. Here nothing is assumed. Before relying on a tool, check that it exists (`command -v soffice pandoc pdftoppm`, `python3 -c \"import docx\"`, `npm ls -g docx`). If one is missing, say which and what it is for, do the part of the job that does not need it, and do not install system packages yourself. Save files in the current working folder unless the user names another, and give the full path.",
+      "skills": [
+        {
+          "name": "docx",
+          "from": "skills/docx"
+        },
+        {
+          "name": "pptx",
+          "from": "skills/pptx"
+        },
+        {
+          "name": "xlsx",
+          "from": "skills/xlsx"
+        },
+        {
+          "name": "pdf",
+          "from": "skills/pdf"
+        }
+      ]
+    },
+    "security-review": {
+      "about": "a threat model of a repository, and a security best-practice review of Python, JavaScript or Go code",
+      "repo": "https://github.com/openai/skills.git",
+      "commit": "49f948faa9258a0c61caceaf225e179651397431",
+      "license": "Apache-2.0",
+      "sparse": [
+        "skills/.curated/security-threat-model",
+        "skills/.curated/security-best-practices"
+      ],
+      "skills": [
+        {
+          "name": "security-threat-model",
+          "from": "skills/.curated/security-threat-model"
+        },
+        {
+          "name": "security-best-practices",
+          "from": "skills/.curated/security-best-practices"
+        }
+      ]
     }
   },
   "plugin-packs": {
@@ -426,6 +478,59 @@
         ]
       },
       "note": "hermes-lcm now does the context compression (context.engine: lcm). It is a release candidate, and its authors list Hermes below 1.0 as supported while this kit pins a 1.0 release: watch a long chat before relying on it. `kit remove plugins hermes-lcm` puts Hermes's own compression back."
+    },
+    "bubblewrap": {
+      "about": "run every command the agent issues inside a sandbox: read-only system, writable working folder, keys hidden",
+      "catalog": true,
+      "repo": "https://github.com/NousResearch/hermes-official-plugins",
+      "commit": "e4bebe24b33aabd1680aec8409b6d79699b3a8d0",
+      "version": "1.5.5",
+      "license": "MIT",
+      "default": false,
+      "plugin": {
+        "name": "bubblewrap"
+      },
+      "requires": "sandbox",
+      "config": {
+        "set": {
+          "terminal": {
+            "backend": "bubblewrap"
+          },
+          "plugins": {
+            "entries": {
+              "bubblewrap": {
+                "settings": {
+                  "memory_mb": 2048
+                }
+              }
+            }
+          }
+        }
+      },
+      "unconfig": {
+        "set": {
+          "terminal": {
+            "backend": "local"
+          }
+        }
+      },
+      "note": "every command the agent runs now goes through the bubblewrap sandbox (terminal.backend: bubblewrap, 2 GB of memory per process). It is a file and process boundary: it has no system-call filter and network access is all or nothing. If the sandbox cannot start, the agent runs no commands at all. `kit remove plugins bubblewrap` goes back to running commands directly."
+    },
+    "hermes-security": {
+      "about": "review a repository for security bugs with several reviewers, keeping evidence, and export a report (slow on one local model)",
+      "catalog": true,
+      "repo": "https://github.com/NousResearch/hermes-official-plugins",
+      "commit": "f814c83d070944b376f16b20379867d64cef3d4b",
+      "version": "0.1.6",
+      "license": "Apache-2.0",
+      "default": false,
+      "plugin": {
+        "name": "hermes-security"
+      },
+      "env": {
+        "HERMES_SECURITY_DEPENDENCY_CHECK": "off"
+      },
+      "note": "hermes-security is on. Its dependency check, which downloads a scanner and sends package names and versions to api.osv.dev, was turned off (HERMES_SECURITY_DEPENDENCY_CHECK=off in .env); remove that line to use it. It can run up to ten reviewers at once, which is slow on a single local model."
     }
   }
 }

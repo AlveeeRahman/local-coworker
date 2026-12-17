@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Skill packs `documents` (docx, pptx, xlsx, pdf) and `security-review`; Hermes's `agent-importers` with the add-ons; opt-in plugins `bubblewrap` (refused where a trial sandbox does not start) and `hermes-security`.
+- Downloads are tried again when a server is busy or rate-limiting (429, 5xx) or the connection drops.
+
 - Reproducibility, after arXiv:2512.22387: `dependencies.json` declares everything the kit needs from the machine; a test fails if the code calls an undeclared program; the installer checks the whole list before changing anything (`kit deps`); CI installs in bare Ubuntu, Debian and Fedora containers with only the declared packages; the engine is built in NVIDIA's CUDA 12.4, 12.8, 13.0 and 13.5 containers. Each install records the versions it was made with.
 - `--cuda-arch` builds the engine for a GPU generation that is not in the machine.
 - Static checks in CI: pyflakes and shellcheck.

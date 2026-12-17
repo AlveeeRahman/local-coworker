@@ -149,23 +149,26 @@ jobs:
       - name: Add the skill packs (each fetched at its pinned commit)
         run: |
           ./kit.sh add skills --root "$RUNNER_TEMP/coworker" --ui none
-          for skill in doublecheck research-hound skill-vision agent-oracle market-research meeting-synthesizer prd-generator stakeholder-updates user-story-writer llm-wiki research-paper-writing grill-me ast-grep avoid-ai-writing; do
+          for skill in doublecheck research-hound skill-vision agent-oracle market-research meeting-synthesizer prd-generator stakeholder-updates user-story-writer llm-wiki research-paper-writing grill-me ast-grep avoid-ai-writing docx pptx xlsx pdf security-threat-model security-best-practices; do
             test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/SKILL.md"
             test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/UPSTREAM.md"
             test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/LICENSE"
           done
           grep -q "Running on Hermes" "$RUNNER_TEMP/coworker/skills/upstream/prd-generator/SKILL.md"
+          grep -q "Running on Hermes" "$RUNNER_TEMP/coworker/skills/upstream/docx/SKILL.md"
+          test -s "$RUNNER_TEMP/coworker/skills/upstream/docx/LICENSE.txt"
+          test -s "$RUNNER_TEMP/coworker/skills/upstream/security-threat-model/LICENSE.txt"
           test ! -e "$RUNNER_TEMP/coworker/skills/upstream/research-hound/.github"
       - name: Hermes lists the pack skills and the kit's own
         run: |
           "$RUNNER_TEMP/coworker/bin/coworker" skills list > skills.txt 2>&1 || { cat skills.txt; exit 1; }
-          for skill in doublecheck research-hound skill-vision agent-oracle prd-generator agent-reach engineering-loop grill-me avoid-ai-writing; do
+          for skill in doublecheck research-hound skill-vision agent-oracle prd-generator agent-reach engineering-loop grill-me avoid-ai-writing docx security-threat-model; do
             grep -q "$skill" skills.txt || { echo "Hermes does not list $skill"; cat skills.txt; exit 1; }
           done
       - name: Adding the packs again changes nothing; removing them takes only theirs
         run: |
           ./kit.sh add skills --root "$RUNNER_TEMP/coworker" --ui none | tee again.txt
-          test "$(grep -c '^  have ' again.txt)" = 14
+          test "$(grep -c '^  have ' again.txt)" = 20
           # The map of which skill does which job lists what is installed, once.
           test "$(grep -c 'kit:skill-map start' "$RUNNER_TEMP/coworker/SOUL.md")" = 1
           grep -q '`doublecheck`' "$RUNNER_TEMP/coworker/SOUL.md"
@@ -218,6 +221,29 @@ jobs:
                   failed.append(name)
           sys.exit(1 if failed else 0)
           PY
+      - name: The sandbox plugin is turned on only where a trial sandbox starts
+        run: |
+          if ./kit.sh add plugins bubblewrap --root "$RUNNER_TEMP/coworker" --ui none > sandbox.txt 2>&1; then
+            cat sandbox.txt
+            grep -q "backend: bubblewrap" "$RUNNER_TEMP/coworker/config.yaml"
+            ./kit.sh remove plugins bubblewrap --root "$RUNNER_TEMP/coworker" --ui none
+            ! grep -q "backend: bubblewrap" "$RUNNER_TEMP/coworker/config.yaml"
+            echo "a sandbox starts on this runner: turned on, then removed"
+          else
+            cat sandbox.txt
+            grep -q "was not turned on" sandbox.txt
+            ! grep -q "backend: bubblewrap" "$RUNNER_TEMP/coworker/config.yaml"
+            test ! -e "$RUNNER_TEMP/coworker/plugins/bubblewrap"
+            echo "no sandbox can start on this runner: refused, nothing changed"
+          fi
+      - name: The security plugin installs through Hermes's catalogue at its pin
+        run: |
+          ./kit.sh add plugins hermes-security --root "$RUNNER_TEMP/coworker" --ui none
+          grep -q "HERMES_SECURITY_DEPENDENCY_CHECK=off" "$RUNNER_TEMP/coworker/.env"
+          "$RUNNER_TEMP/coworker/bin/coworker" plugins doctor "$RUNNER_TEMP/coworker/plugins/hermes-security" 2>&1 | tee doctor-security.txt
+          ! grep -q "ERROR" doctor-security.txt
+          ./kit.sh remove plugins hermes-security --root "$RUNNER_TEMP/coworker" --ui none
+          test ! -e "$RUNNER_TEMP/coworker/plugins/hermes-security"
       - name: Removing one plugin undoes its settings and leaves the other
         run: |
           ./kit.sh remove plugins hermes-lcm --root "$RUNNER_TEMP/coworker" --ui none
@@ -230,6 +256,7 @@ jobs:
           ./kit.sh add addons --root "$RUNNER_TEMP/coworker" --ui none
           test -d "$RUNNER_TEMP/coworker/plugins/ponytail" && test -d "$RUNNER_TEMP/coworker/plugins/superpowers"
           test -s "$RUNNER_TEMP/coworker/skills/upstream/caveman/SKILL.md"
+          "$RUNNER_TEMP/coworker/bin/coworker" import-agent --help > import-agent.txt 2>&1 || { cat import-agent.txt; exit 1; }
           ./kit.sh doctor --root "$RUNNER_TEMP/coworker" --ui none
       - name: Install log
         if: always()
