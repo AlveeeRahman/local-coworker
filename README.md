@@ -207,11 +207,11 @@ On one host (Ryzen 9 9950X, 60 GiB RAM, RTX 4000 Ada 20 GiB, Ubuntu 24.04, X11):
 - These stages run for real: models (linking existing files that match their pinned checksums, downloading one that did not), keys, roles, overlay, voice typing, trace log. The launch profile the kit wrote equals the hand-built one. A sentence spoken by the kit's speech engine came back from voice typing word for word; a recording of a person came back as punctuated text that nobody has checked against a script.
 - Every patch applies to a clean checkout at its pinned commit.
 
-CI runs the unit tests on Python 3.9, 3.12 and 3.13, the dry runs, and a real install on a clean machine with no GPU, followed by voice typing, the skill packs (fetched, listed by Hermes, added twice, removed) and the add-ons: see the Actions tab for its current state.
+CI, on every push: the unit tests on Python 3.9, 3.12 and 3.13 with a static check; a clean-room install in bare Ubuntu 22.04, Ubuntu 24.04, Debian 12 and Fedora 43 containers that are given only the packages `dependencies.json` declares (Python 3.10 to 3.14); and a full install on a fresh virtual machine with no GPU, followed by voice typing, every skill pack, the extra plugins and the add-ons. Separately, when the engine's pin or patches change and once a week, the engine is built in NVIDIA's CUDA 12.4, 12.8, 13.0 and 13.5 containers. See the Actions tab for the current state, and [docs/reproducibility.md](docs/reproducibility.md) for what each of these does and does not establish.
 
 Not tested:
 
-- **A complete local-model install on a clean machine.** The engine build, desktop-control build and model downloads have only been dry-run outside the machine they were developed on. Expect to fix something the first time.
+- **A complete local-model install on a clean machine with a GPU.** The pieces have been checked separately: the agent installs in four bare distributions, and the engine compiles, links and reports its build number under CUDA 12.4, 12.8, 13.0 and 13.5 in clean containers. What no clean machine has done is run that engine on a GPU, build DeskDive, or download a full set of models. Expect to fix something the first time, and please report it.
 - Any GPU other than the RTX 4000 Ada, any AMD or Intel GPU, Wayland, macOS, Windows.
 - The spoken-replies stage as the kit runs it. The add-ons and skill-packs stages run only in CI, not on the test host.
 - Any of the pack skills or extra plugins in a real conversation. They install and load; nobody has yet asked the agent to use one, so the roles in the skill map are a design, not a measured result.
