@@ -135,10 +135,15 @@ jobs:
             test -s "$RUNNER_TEMP/coworker/skills/upstream/$plugin/SKILL.md"
           done
           grep -q "engine: lcm" "$RUNNER_TEMP/coworker/config.yaml"
-          "$RUNNER_TEMP/coworker/bin/coworker" plugins list 2>&1 | tee plugins.txt
-          "$RUNNER_TEMP/coworker/bin/coworker" plugins doctor 2>&1 | tee plugins-doctor.txt || true
+          # --plain: the default table shortens long names to fit the terminal.
+          "$RUNNER_TEMP/coworker/bin/coworker" plugins list --plain --no-bundled 2>&1 | tee plugins.txt
           grep -q "planning-with-files" plugins.txt
           grep -q "hermes-lcm" plugins.txt
+          # Hermes's own check of each plugin: its manifest, and what it registers.
+          for plugin in planning-with-files hermes-lcm; do
+            "$RUNNER_TEMP/coworker/bin/coworker" plugins doctor "$RUNNER_TEMP/coworker/plugins/$plugin" 2>&1 | tee "doctor-$plugin.txt"
+            ! grep -q "ERROR" "doctor-$plugin.txt"
+          done
       - name: Both plugins load in Hermes's own plugin loader
         run: |
           python="$(ls -d "$RUNNER_TEMP"/coworker/installs/*/environments/*/venv/bin/python3 | tail -1)"
