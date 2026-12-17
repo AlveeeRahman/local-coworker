@@ -49,4 +49,4 @@ Keep a pull request to one concern. For a new platform, a new engine or a change
 
 ## Upstream
 
-The kit applies patches to Hermes Agent, Tandem.cpp and DeskDive. Where a patch is generally useful it should go upstream, and the kit should drop it once it lands. The DeskDive patches are tracked at lymvista/DeskDive (issue 94, pull request 95, and the follow-up issue linked from the README).
+The kit applies patches to Hermes Agent, Tandem.cpp and DeskDive. Where a patch is generally useful it should go upstream, and the kit should drop it once it lands. The DeskDive patches are tracked upstream: [issue 94](https://github.com/lymvista/DeskDive/issues/94) and [pull request 95](https://github.com/lymvista/DeskDive/pull/95) for the bar hand-off, and [issue 102](https://github.com/lymvista/DeskDive/issues/102) for the rest.

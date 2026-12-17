@@ -82,7 +82,7 @@ A browser or desktop request is an ordinary message: "open example.com and tell 
 | Models | Your choice. Tested: Qwen3.8 27B, Qwen4 35B-A3B, GLM-5.3-Flash, Inkling 2 Mini, Muse Glimmer 30B | GGUF from Hugging Face |
 | Memory | Project Brain: Markdown notes in an Obsidian-style vault, searched with SQLite FTS5 | in `overlay/` |
 | Browser | Playwright MCP | 0.0.87 |
-| Desktop | [DeskDive](https://github.com/lymvista/DeskDive) as an MCP server, with three patches | `d9821f9` |
+| Desktop | [DeskDive](https://github.com/lymvista/DeskDive) as an MCP server, with three patches proposed upstream ([#95](https://github.com/lymvista/DeskDive/pull/95), [#102](https://github.com/lymvista/DeskDive/issues/102)) | `d9821f9` |
 | Spoken replies | Qwen3-TTS, on the CPU. It only speaks; it cannot transcribe | qwen-tts 0.1.1 |
 | Voice typing | Whisper (`faster-whisper`), through Hermes's own speech-to-text | Hermes's pin |
 | Model advice | [llmfit](https://github.com/AlexsJones/llmfit), run through `uvx` when it is not installed | any 1.1 release |
