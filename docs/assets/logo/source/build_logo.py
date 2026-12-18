@@ -23,9 +23,12 @@ HERE = Path(__file__).resolve().parent
 LOGO = HERE.parent
 ASSETS = LOGO.parent
 ALT = "Ember, the local-coworker mascot: a small amber flame with a face, sitting on a heatsink"
-# The README banners are the 1280x640 social card cut down to the drawing plus 48 px above
-# and below it, so the README has no wide empty band. The social preview stays 1280x640.
-README_CROP = (0, 124, 1280, 508)
+# The README banners are the ad's end card (drawn at 2560x1440) cut to the drawing and the
+# text, the crop Mr Pirate picked on 17 Dec 2026. The social preview is the same card at
+# 1280x720 with 40 px taken off the top and bottom, so it is GitHub's 1280x640.
+README_CROP = (60, 242, 2524, 1196)
+DARK = ("#000000", "#F4F3EF", "#3CC2B2", "#E6EAEF", "#FFD27A", "#9AA5B1")
+LIGHT = ("#FFFFFF", "#121A24", "#1A8F82", "#121A24", "#C97A16", "#4B5563")
 
 data = json.loads((HERE / "ember.json").read_text())
 GRID, VARS = data["grid"], data["vars"]
@@ -63,26 +66,35 @@ def ember_png(variant, size):
     return Image.open(tmp).convert("RGBA")
 
 
-def banner(font_path, variant, bg, ink, accent, tagline, body, out):
+def card(font_path, variant, W, H, bg, ink, accent, line, hot, url):
+    """The end-card layout of the local-coworker ad: Ember on the left, the
+    wordmark, the tagline and the page link on the right."""
     def font(size, weight):
         f = ImageFont.truetype(str(font_path), size)
         f.set_variation_by_name(weight)
         return f
 
-    im = Image.new("RGB", (1280, 640), bg)
-    sprite = ember_png(variant, 352)
-    im.paste(sprite, (70, (640 - 352) // 2 - 4), sprite)
+    im = Image.new("RGB", (W, H), bg)
     d = ImageDraw.Draw(im)
-    x = 470
-    big = font(88, "Bold")
-    d.text((x, 196), "local-", font=big, fill=ink)
-    d.text((x + d.textlength("local-", font=big), 196), "coworker", font=big, fill=accent)
-    d.text((x, 318), "Easy, plug-and-play local Hermes Agent", font=font(34, "Medium"), fill=tagline)
-    small = font(29, "Regular")
-    d.text((x, 370), "A private AI coworker on your own Linux PC", font=small, fill=body)
-    d.text((x, 408), "and NVIDIA GPU, installed by one command.", font=small, fill=body)
-    im.crop(README_CROP).save(out, optimize=True)
+    s = int(min(W, H) * 0.40)
+    sprite = ember_png(variant, s)
+    im.paste(sprite, (int(W * 0.08), (H - s) // 2), sprite)
+    x = int(W * 0.08) + s + int(W * 0.04)
+    big = font(int(H * 0.12), "Bold")
+    d.text((x, int(H * 0.27)), "local-", font=big, fill=ink)
+    d.text((x + d.textlength("local-", font=big), int(H * 0.27)), "coworker", font=big, fill=accent)
+    t = font(int(H * 0.052), "Medium")
+    d.text((x, int(H * 0.47)), "When your AI subscription fails you,", font=t, fill=line)
+    d.text((x, int(H * 0.47) + int(H * 0.068)), "local-coworker saves you.", font=t, fill=hot)
+    d.text((x, int(H * 0.70)), "buildforpeople.dev/p/local-coworker", font=font(int(H * 0.038), "Regular"), fill=url)
     return im
+
+
+def banner(font_path, variant, colours, out):
+    """The README banner: the end card drawn at twice 1280 by 720 and cut to the
+    drawing and the text (2464 by 954, about 2.6 to 1)."""
+    im = card(font_path, variant, 2560, 1440, *colours)
+    im.crop(README_CROP).save(out, optimize=True)
 
 
 def main():
@@ -94,10 +106,9 @@ def main():
     (LOGO / "ember-icon.svg").write_text(ember_svg("darkA", tile="#161E2A"))
     cairosvg.svg2png(bytestring=ember_svg("darkA", tile="#161E2A").encode(),
                      write_to=str(LOGO / "ember-icon-512.png"), output_width=512, output_height=512)
-    dark = banner(font_path, "darkA", "#000000", "#F4F3EF", "#3CC2B2", "#E6EAEF", "#9AA5B1", ASSETS / "banner-dark.png")
-    banner(font_path, "light", "#FFFFFF", "#121A24", "#1A8F82", "#121A24", "#4B5563", ASSETS / "banner-light.png")
-    # GitHub's social preview card is the dark banner at its full 1280x640.
-    dark.save(ASSETS / "social-preview.png")
+    banner(font_path, "darkA", DARK, ASSETS / "banner-dark.png")
+    banner(font_path, "light", LIGHT, ASSETS / "banner-light.png")
+    card(font_path, "darkA", 1280, 720, *DARK).crop((0, 40, 1280, 680)).save(ASSETS / "social-preview.png")
 
 
 if __name__ == "__main__":
