@@ -63,6 +63,15 @@ kit deps                      # if the kit is installed
 ./kit.sh deps                 # from a copy of the repository
 ```
 
+To print the package names to install for a part, for example before a desktop-control install on Ubuntu or Fedora:
+
+```bash
+./kit.sh deps --apt core engine desktop     # Ubuntu or Debian package names
+./kit.sh deps --dnf core engine desktop     # Fedora package names
+```
+
+The parts are `core`, `bootstrap`, `engine`, `desktop`, `listen`, `interface`, `sandbox` and `documents`.
+
 !!! note "What Hermes brings with it"
     Python, Node.js, ffmpeg and a browser come with Hermes Agent's own installer, which local-coworker runs at a pinned version. You do not install them yourself.
 

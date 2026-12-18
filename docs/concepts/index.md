@@ -16,6 +16,10 @@ How local-coworker works, and why it is built the way it is. Read these to under
 
     Playwright for pages, DeskDive for the desktop, and the three DeskDive patches.
 
+-   **[DeskDive integration](deskdive.md)**
+
+    What was broken when DeskDive is driven by a chat agent, the three patches that fix it, and the plugin and skill that make it part of Hermes.
+
 -   **[Security model](security.md)**
 
     What is protected, what is not, and what is left to you.

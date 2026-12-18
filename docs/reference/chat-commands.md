@@ -12,6 +12,9 @@ Typed in `coworker`. These are Hermes Agent's own commands; the ones below are t
 | `/voice on` | Turn on voice typing, when it is installed |
 | `/goal TEXT` | Keep working toward a goal, described as what done looks like, for up to eight turns (the kit sets `goals.max_turns: 8`) |
 | `/pwf` | Start a plan kept in files, when the `planning-with-files` plugin is on |
+| `/ponytail`, `/ponytail-review`, `/ponytail-audit`, `/ponytail-debt`, `/ponytail-gain`, `/ponytail-help`, `/ponytail-task-to-pr` | Ponytail's mode and skills, with the add-ons installed. See [Every skill](skills.md#ponytail) |
+| `/caveman` | The terse Caveman voice, until "stop caveman" or "normal mode" |
+| `/delegation` | Switch how helper agents are routed (the `advanced-delegation` plugin) |
 
 Browser and desktop jobs need no command: ask in plain words.
 

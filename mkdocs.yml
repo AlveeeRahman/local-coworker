@@ -160,7 +160,10 @@ nav:
       - Voice: guides/voice.md
       - Project memory: guides/project-memory.md
       - Skills: guides/skills.md
+      - Workflow add-ons: guides/add-ons.md
       - Extra plugins: guides/plugins.md
+      - Trace log: guides/trace-log.md
+      - Checking and measuring: guides/checks.md
       - Installing without questions: guides/unattended.md
       - Updating and removing: lifecycle.md
   - Concepts:
@@ -168,17 +171,21 @@ nav:
       - How it fits together: concepts/architecture.md
       - Engines and speed: concepts/engines.md
       - How browser and desktop work together: desktop-and-browser.md
+      - DeskDive integration: concepts/deskdive.md
       - Security model: concepts/security.md
       - Network and privacy: network-and-privacy.md
       - Reproducibility: reproducibility.md
   - Reference:
       - reference/index.md
       - kit commands: reference/kit-commands.md
+      - Components: reference/components.md
+      - Settings the kit changes: reference/settings.md
       - In the chat: reference/chat-commands.md
       - Answers file: reference/answers-file.md
       - Environment variables: reference/environment-variables.md
       - Files and folders: reference/files-and-folders.md
       - Model catalogue: reference/model-catalog.md
+      - Every skill: reference/skills.md
       - Skill packs and plugins: reference/packs.md
       - What the machine needs: dependencies.md
       - Glossary: reference/glossary.md

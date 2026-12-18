@@ -7,6 +7,7 @@ home folder: HOME is pointed at a temporary one for the tests that look at it.
 from __future__ import annotations
 
 import io
+import json
 import os
 import subprocess
 import sys
@@ -263,6 +264,35 @@ class Dependencies(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         self.assertEqual(module.stale(), [], "run: python3 -I scripts/docs-reference.py")
+
+    def test_every_feature_and_skill_is_in_the_docs(self):
+        """Nothing the kit can install or run goes undocumented. Generated pages do not count."""
+        from kit import cli, stages
+        docs = KIT_ROOT / "docs"
+        generated = {"reference/kit-commands.md", "reference/model-catalog.md", "reference/packs.md"}
+        text = "\n".join(path.read_text(encoding="utf-8") for path in docs.rglob("*.md")
+                         if str(path.relative_to(docs)) not in generated)
+        pins = json.loads((KIT_ROOT / "pins.json").read_text(encoding="utf-8"))
+        wanted = {}
+        parser = cli.build_parser()
+        commands = next(action for action in parser._actions if hasattr(action, "choices") and action.choices).choices
+        wanted.update({f"kit {name}": "command" for name in commands})
+        wanted.update({f"`{name}`": "component" for name in list(stages.STAGES) + ["model", "key"]})
+        wanted.update({f"`{name}`": "speech engine" for name in list(stages.TTS_ENGINES) + list(stages.ASR_ENGINES)})
+        for pack in list(pins["skill-packs"].values()) + list(pins["plugin-packs"].values()):
+            wanted.update({f"`{skill['name']}`": "pack skill" for skill in pack.get("skills", [])})
+        wanted.update({f"`{name}`": "pack" for name in list(pins["skill-packs"]) + list(pins["plugin-packs"])})
+        wanted.update({f"`{name}`": "Hermes plugin" for name in pins["hermes-plugins"]})
+        wanted.update({name: "add-on" for name in ("Ponytail", "Superpowers", "Humanizer", "Caveman")})
+        wanted.update({f"`{path.name}`": "skill of this project" for path in (KIT_ROOT / "overlay" / "skills").glob("*/*")})
+        wanted.update({f"`{path.name}`": "script" for path in (KIT_ROOT / "overlay" / "bin").iterdir() if path.is_file()})
+        wanted.update({path.name: "check" for path in (KIT_ROOT / "overlay" / "checks").rglob("*")
+                       if path.suffix in (".py", ".sh") and path.name not in ("fixture.py",)})
+        wanted.update({path.stem: "patch" for path in (KIT_ROOT / "patches" / "deskdive").glob("*.patch")})
+        wanted.update({name: "variable" for name in ("LOCAL_COWORKER_VERSION", "LOCAL_COWORKER_HOME", "LOCAL_COWORKER_NO_RUN",
+                                                     "LOCAL_COWORKER_REQUIRE_PROVENANCE", "LOCAL_COWORKER_RELEASES")})
+        missing = sorted(f"{kind}: {name}" for name, kind in wanted.items() if name not in text)
+        self.assertEqual(missing, [], "add these to the docs")
 
     def test_every_page_is_in_the_docs_navigation(self):
         nav = (KIT_ROOT / "mkdocs.yml").read_text(encoding="utf-8")

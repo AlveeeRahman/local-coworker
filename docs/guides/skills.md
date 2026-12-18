@@ -7,10 +7,12 @@ local-coworker brings skills from three places:
 | Source | What | Chosen with |
 |---|---|---|
 | This project | `engineering-loop`, `project-brain`, `desktop-control`, `agent-reach` | Always installed |
-| Workflow add-ons | Ponytail, Superpowers, Humanizer, Caveman | The *Workflow add-ons* tool (on by default) |
+| Workflow add-ons | Ponytail (7 skills), Superpowers (15), Humanizer, Caveman, and the Obsidian (7) and advanced-delegation (1) plugins. See [Workflow add-ons](add-ons.md) | The *Workflow add-ons* tool (on by default) |
 | Skill packs | Nineteen skills in nine packs, from their own repositories | The *Skill packs* tool and the packs question (all on by default) |
 
 Hermes Agent also has skills of its own.
+
+**[Every skill](../reference/skills.md)** lists all sixty-four that local-coworker can install, with what each does.
 
 ## The skills this project adds
 
