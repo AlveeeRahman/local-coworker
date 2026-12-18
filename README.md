@@ -5,20 +5,11 @@
 <p align="center">
   <a href="https://github.com/AlveeeRahman/local-coworker/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AlveeeRahman/local-coworker?label=release"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/AlveeeRahman/local-coworker"></a>
-  <img alt="Python 3.9 or newer" src="https://img.shields.io/badge/python-3.9%2B-3776AB">
-  <img alt="Linux x86_64" src="https://img.shields.io/badge/platform-Linux%20x86__64-555">
-</p>
-<p align="center">
-  <a href="https://github.com/AlveeeRahman/local-coworker/actions/workflows/ci.yml"><img alt="CI: tests, clean-room installs, full install" src="https://img.shields.io/github/actions/workflow/status/AlveeeRahman/local-coworker/ci.yml?branch=main&label=CI"></a>
-  <a href="https://github.com/AlveeeRahman/local-coworker/actions/workflows/cuda-build.yml"><img alt="Engine build under CUDA" src="https://img.shields.io/github/actions/workflow/status/AlveeeRahman/local-coworker/cuda-build.yml?branch=main&label=CUDA%20build"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/AlveeeRahman/local-coworker"><img alt="OpenSSF Scorecard" src="https://api.securityscorecards.dev/projects/github.com/AlveeeRahman/local-coworker/badge"></a>
+  <br>
+  <a href="https://github.com/AlveeeRahman/local-coworker/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/AlveeeRahman/local-coworker/ci.yml?branch=main&label=CI"></a>
+  <a href="https://github.com/AlveeeRahman/local-coworker/actions/workflows/cuda-build.yml"><img alt="CUDA build" src="https://img.shields.io/github/actions/workflow/status/AlveeeRahman/local-coworker/cuda-build.yml?branch=main&label=CUDA%20build"></a>
   <a href="https://github.com/AlveeeRahman/local-coworker/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/AlveeeRahman/local-coworker/codeql.yml?branch=main&label=CodeQL"></a>
-</p>
-<p align="center">
-  <a href="https://github.com/NousResearch/hermes-agent"><img alt="Agent: Hermes Agent 1.0.4" src="https://img.shields.io/badge/agent-Hermes%20Agent%201.0.4-555"></a>
-  <img alt="Engines: Tandem.cpp or llama.cpp" src="https://img.shields.io/badge/engines-Tandem.cpp%20%7C%20llama.cpp-555">
-  <a href="docs/reproducibility.md"><img alt="Engine build-tested under CUDA 12.4, 12.8, 13.0 and 13.5" src="https://img.shields.io/badge/CUDA%20build--tested-12.4%20%7C%2012.8%20%7C%2013.0%20%7C%2013.5-76B900"></a>
-  <a href="docs/reproducibility.md"><img alt="Clean-room installs on Ubuntu, Debian and Fedora" src="https://img.shields.io/badge/clean--room%20install-Ubuntu%20%7C%20Debian%20%7C%20Fedora-555"></a>
-  <a href="docs/lifecycle.md"><img alt="Releases carry Sigstore build provenance" src="https://img.shields.io/badge/releases-Sigstore%20provenance-555"></a>
 </p>
 
 One script that installs a private AI coworker on your own machine: [Hermes Agent](https://github.com/NousResearch/hermes-agent) running local models, with project memory, a web browser, desktop control and voice. It reproduces a setup that was built and tested by hand on one workstation, so the next machine does not need the same week of work.

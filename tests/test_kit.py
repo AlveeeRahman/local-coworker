@@ -837,23 +837,19 @@ class ContextWindow(unittest.TestCase):
 
 
 class Badges(unittest.TestCase):
-    """The badges at the top of the README state facts; the ones that are typed in must match the pins."""
+    """Every badge in the README is live: it points at a real workflow or at a service that reads the repository."""
 
-    def test_typed_in_badges_match_what_the_kit_pins_and_tests(self):
+    def test_status_badges_point_at_workflows_that_exist(self):
         import re
         readme = (KIT_ROOT / "README.md").read_text(encoding="utf-8")
-        version = util.pins()["hermes-agent"]["version"]
-        self.assertIn(f"agent-Hermes%20Agent%20{version}-", readme)
+        head = readme[:readme.index("One script that installs")]
+        self.assertNotIn("img.shields.io/badge/", head)          # no typed-in badges
         workflows = KIT_ROOT / ".github" / "workflows"
         if not workflows.is_dir():
             self.skipTest("the workflows are not part of a release archive")
-        cuda = re.findall(r'cuda: "(\d+\.\d+)\.\d+"', (workflows / "cuda-build.yml").read_text())
-        self.assertTrue(cuda)
-        self.assertIn("CUDA%20build--tested-" + "%20%7C%20".join(cuda) + "-", readme)
-        clean = (workflows / "ci.yml").read_text()
-        for name in ("Ubuntu", "Debian", "Fedora"):
-            self.assertIn(f"name: {name}", clean)
-        for workflow in re.findall(r"actions/workflow/status/[^/]+/[^/]+/([a-z-]+\.yml)", readme):
+        named = re.findall(r"actions/workflow/status/[^/]+/[^/]+/([a-z-]+\.yml)", head)
+        self.assertEqual(len(named), 3)
+        for workflow in named:
             self.assertTrue((workflows / workflow).is_file(), workflow)
 
 

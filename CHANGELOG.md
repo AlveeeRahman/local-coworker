@@ -3,7 +3,7 @@
 ## Unreleased
 
 - `.github` is no longer marked export-ignore, which had hidden the workflows from OpenSSF Scorecard's scanner; the release build leaves it out by name instead.
-- Badges at the top of the README: release, licence, CI, CUDA build, CodeQL, and what the kit pins and tests. A unit test keeps the typed-in ones in step with the pins and workflows.
+- Badges at the top of the README: release, licence, OpenSSF Scorecard, CI, CUDA build and CodeQL, all read live. A unit test keeps typed-in badges out.
 
 ## 1.0.2 - 2026-12-17
 
