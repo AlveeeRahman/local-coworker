@@ -1,0 +1,4 @@
+# GitHub's source downloads and `git archive` leave these out. Only docs/assets is
+# listed: marking .github here would hide the workflows from OpenSSF Scorecard.
+/docs/assets export-ignore
+/docs/assets/** export-ignore
