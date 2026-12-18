@@ -14,6 +14,8 @@ The division is deliberate. Reading a page as text costs a model far less than r
 
 ## What was changed in DeskDive, and why
 
+The full account, including the launcher, the Hermes plugin and skill that make DeskDive part of the chat, and how DeskDive's own safety is kept, is [DeskDive integration](concepts/deskdive.md). In short:
+
 DeskDive is used as its author wrote it, plus three patches in `patches/deskdive/`. They were written for this project, proposed upstream ([pull request 95](https://github.com/lymvista/DeskDive/pull/95), [issue 102](https://github.com/lymvista/DeskDive/issues/102)), and ship here whatever happens there. All of DeskDive's own tests pass with them applied (385 on the test host, on a virtual display).
 
 | Patch | What it changes | Why |

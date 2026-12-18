@@ -24,8 +24,8 @@ Everything is in one folder, `~/coworker` unless you chose another. The **Yours*
 | `runtimes/llamacpp/` | `launch-profiles.json` (written by the kit), `presets.ini` (written by Hermes from it; do not edit) | |
 | `models/assets/` | Image projectors | |
 | `models/speech/` | The speech and recognition models (except `voices/`) | |
-| `bin/` | `coworker` and the helper scripts | |
-| `checks/` | Scripts that measure speed and check vision | |
+| `bin/` | `coworker`, and the scripts behind the other commands: `engineering-loop` (`hermes-loop`), `project-brain` (`hermes-brain`), `deskdive-local` (starts DeskDive), `qwen3-tts-say.py` (speaks a reply), `nemo-asr.py` (transcribes a recording with Nemotron) and `dictation_text.py` (tidies the transcript and applies your word list) | |
+| `checks/` | Scripts that measure speed, check vision and call tools without a model. See [Checking and measuring](../guides/checks.md) | |
 | `logs/` | `kit.log` (every command the kit ran), `engineering-loops/`, and the trace log in `nemo-relay/` if it is on | |
 | `cache/` | Downloads in progress and temporary files | |
 | `workspace/playwright-mcp/` | Files the browser tool saved | Yes |

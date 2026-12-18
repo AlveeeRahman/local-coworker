@@ -32,9 +32,21 @@ How to do things once local-coworker is installed. Each guide covers one part, w
 
     The skills that ship, the skill packs, and how each gets one role.
 
+-   :material-toolbox-outline: **[Workflow add-ons](add-ons.md)**
+
+    Ponytail, Superpowers, Humanizer, Caveman, and Hermes's delegation, Obsidian and importer plugins.
+
 -   :material-power-plug-outline: **[Extra plugins](plugins.md)**
 
     Planning files, a sandbox, a security reviewer, long-chat memory.
+
+-   :material-file-document-outline: **[Trace log](trace-log.md)**
+
+    A local record of what the agent did, for debugging. Never uploaded.
+
+-   :material-speedometer: **[Checking and measuring](checks.md)**
+
+    `kit doctor`, the speed scripts, the vision check, and calling tools without a model.
 
 -   :material-script-text-outline: **[Installing without questions](unattended.md)**
 
