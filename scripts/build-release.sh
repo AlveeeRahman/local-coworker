@@ -25,8 +25,11 @@ archive="local-coworker-$version.tar.gz"
 # or untracked can end up in a release. The repository's own CI settings are left
 # out here, by name. (Marking them export-ignore in .gitattributes would do the
 # same, but it also hides them from tools that read the repository as an archive:
-# OpenSSF Scorecard then reports that there are no workflows.)
-git -C "$here" archive --format=tar --prefix="local-coworker-$version/" HEAD -- . ':(exclude).github' |
+# OpenSSF Scorecard then reports that there are no workflows.) The logo and banners
+# in docs/assets are left out too: the kit doesn't need them, and the name and logo
+# are not under the code's licence. .gitattributes marks them export-ignore as well,
+# for GitHub's own source downloads.
+git -C "$here" archive --format=tar --prefix="local-coworker-$version/" HEAD -- . ':(exclude).github' ':(exclude)docs/assets' |
   gzip -n -9 > "$out/$archive"
 sum="$(sha256sum "$out/$archive" | cut -d' ' -f1)"
 git -C "$here" show HEAD:get.sh | sed -e "s/@VERSION@/$version/" -e "s/@SHA256@/$sum/" > "$out/get.sh"

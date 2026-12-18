@@ -250,6 +250,7 @@ overlay/            launchers, plugins, skills and checks copied into the instal
 tests/              unit tests and the interface driver
 dependencies.json   everything the kit needs from the machine; checked by a test, the installer and CI
 docs/               reproducibility, dependencies, troubleshooting, installing and removing, network and privacy
+docs/assets/        the logo, banners and their source; left out of release archives and source downloads
 scripts/            build-release.sh, and the container tests: clean-room.sh and cuda-build-check.sh
 ```
 
@@ -291,3 +292,7 @@ Most of the code in this repository was written by an AI coding agent (Claude, t
 If your work is used here and is not named, or is named wrongly, please open an issue.
 
 Third-party code is fetched from its own repository at install time and keeps its own licence: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Model weights are downloaded from their publishers and keep theirs; two catalogue entries are labelled by their publisher as uncensored and are never selected by default.
+
+## Name and logo
+
+The code is under the MIT licence in [LICENSE](LICENSE). The local-coworker name and the Ember logo in `docs/assets/` are not covered by that licence. You are welcome to use them to point to this project, but please don't use them as the name or logo of your own fork or product. Release archives and GitHub's source downloads leave `docs/assets/` out, so an install never carries them.
