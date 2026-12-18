@@ -1,18 +1,21 @@
-# Local Coworker
-
-<p align="center"><b>A private AI coworker on your own machine, installed by one command.</b></p>
-
 <p align="center">
-  <a href="https://github.com/AlveeeRahman/local-coworker/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AlveeeRahman/local-coworker?label=release"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/AlveeeRahman/local-coworker"></a>
-  <a href="https://scorecard.dev/viewer/?uri=github.com/AlveeeRahman/local-coworker"><img alt="OpenSSF Scorecard" src="https://api.securityscorecards.dev/projects/github.com/AlveeeRahman/local-coworker/badge"></a>
-  <br>
-  <a href="https://github.com/AlveeeRahman/local-coworker/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/AlveeeRahman/local-coworker/ci.yml?branch=main&label=CI"></a>
-  <a href="https://github.com/AlveeeRahman/local-coworker/actions/workflows/cuda-build.yml"><img alt="CUDA build" src="https://img.shields.io/github/actions/workflow/status/AlveeeRahman/local-coworker/cuda-build.yml?branch=main&label=CUDA%20build"></a>
-  <a href="https://github.com/AlveeeRahman/local-coworker/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/AlveeeRahman/local-coworker/codeql.yml?branch=main&label=CodeQL"></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
+    <img src="docs/assets/banner-light.png" alt="local-coworker banner: Ember, a small amber flame with a face sitting on a heatsink, beside the words: Easy, plug-and-play local Hermes Agent. A private AI coworker on your own Linux PC and NVIDIA GPU, installed by one command." width="100%">
+  </picture>
 </p>
 
-It sets up [Hermes Agent](https://github.com/NousResearch/hermes-agent) with local models, project memory, a web browser, desktop control and voice. It reproduces a setup that was built and tested by hand on one workstation, so the next machine does not need the same week of work.
+<p align="center">
+  <a href="https://github.com/AlveeeRahman/local-coworker/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AlveeeRahman/local-coworker?label=release&color=F2A33A&logo=github&logoColor=white&style=for-the-badge&labelColor=121A24"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/AlveeeRahman/local-coworker?color=1A8F82&style=for-the-badge&labelColor=121A24"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/AlveeeRahman/local-coworker"><img alt="OpenSSF Scorecard" src="https://img.shields.io/ossf-scorecard/github.com/AlveeeRahman/local-coworker?label=OpenSSF%20Scorecard&style=for-the-badge&labelColor=121A24"></a>
+  <br>
+  <a href="https://github.com/AlveeeRahman/local-coworker/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/AlveeeRahman/local-coworker/ci.yml?branch=main&label=CI&logo=githubactions&logoColor=white&style=for-the-badge&labelColor=121A24"></a>
+  <a href="https://github.com/AlveeeRahman/local-coworker/actions/workflows/cuda-build.yml"><img alt="CUDA build" src="https://img.shields.io/github/actions/workflow/status/AlveeeRahman/local-coworker/cuda-build.yml?branch=main&label=CUDA%20build&logo=nvidia&logoColor=white&style=for-the-badge&labelColor=121A24"></a>
+  <a href="https://github.com/AlveeeRahman/local-coworker/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/AlveeeRahman/local-coworker/codeql.yml?branch=main&label=CodeQL&logo=github&logoColor=white&style=for-the-badge&labelColor=121A24"></a>
+</p>
+
+**Easy, plug-and-play local Hermes Agent.** It sets up [Hermes Agent](https://github.com/NousResearch/hermes-agent) with local models, project memory, a web browser, desktop control and voice. It reproduces a setup that was built and tested by hand on one workstation, so the next machine does not need the same week of work.
 
 **Linux x86_64 only for now.** macOS and Windows are not supported yet, and testers are wanted: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
