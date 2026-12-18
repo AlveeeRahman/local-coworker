@@ -133,6 +133,11 @@ class Uninstalling(unittest.TestCase):
         (self.root / "models" / "m.gguf").write_bytes(b"0" * 500)
         (self.root / "models" / "assets" / "p.gguf").write_bytes(b"0" * 100)
         (self.root / "models" / "my-own.gguf").write_bytes(b"0" * 50)
+        for folder in ("engine/build/bin", "models/speech/qwen3-tts", "models/speech/voices"):
+            (self.root / folder).mkdir(parents=True)
+        (self.root / "engine" / "build" / "bin" / "llama-server").write_bytes(b"0" * 10)
+        (self.root / "models" / "speech" / "qwen3-tts" / "w.safetensors").write_bytes(b"0" * 20)
+        (self.root / "models" / "speech" / "voices" / "default.wav").write_bytes(b"0" * 5)
         (self.outside / "linked.gguf").write_bytes(b"0" * 700)
         os.symlink(self.outside / "linked.gguf", self.root / "models" / "linked.gguf")
         os.symlink(self.outside, self.root / "tools" / "x" / "link-out")
@@ -152,12 +157,13 @@ class Uninstalling(unittest.TestCase):
         found = uninstall.plan(self.root, self.kit, self.bin, None, purge=False)
         # The `kit` command belongs to the kit, which may serve another install: it stays.
         self.assertEqual(sorted(link.name for link in found["links"]), ["coworker"])
-        self.assertEqual(found["bytes"], 1000 + 500 + 100)          # the linked file's 700 bytes are not ours
+        self.assertEqual(found["bytes"], 1000 + 500 + 100 + 10 + 20)   # the linked file's 700 bytes are not ours
         uninstall.run(found, Runner())
-        for gone in ("hermes-agent", "tools", "bin", "models/m.gguf", "models/assets/p.gguf", "models/linked.gguf"):
+        for gone in ("hermes-agent", "tools", "bin", "engine", "models/m.gguf", "models/assets/p.gguf",
+                     "models/linked.gguf", "models/speech/qwen3-tts"):
             self.assertFalse((self.root / gone).exists() or (self.root / gone).is_symlink(), gone)
         for kept in ("ObsidianVault/note.md", ".env", "config.yaml", "kit-state.json", "skills/mine/SKILL.md",
-                     "models/my-own.gguf"):
+                     "models/my-own.gguf", "models/speech/voices/default.wav"):
             self.assertTrue((self.root / kept).exists(), kept)
         self.assertEqual((self.outside / "linked.gguf").stat().st_size, 700)   # what a link pointed at is untouched
         self.assertTrue(self.outside.is_dir())
@@ -249,6 +255,19 @@ class Dependencies(unittest.TestCase):
     def test_the_page_for_people_matches_the_list(self):
         page = (KIT_ROOT / "docs" / "dependencies.md").read_text(encoding="utf-8")
         self.assertEqual(page.strip(), deps.markdown().strip(), "run: ./kit.sh deps --markdown > docs/dependencies.md")
+
+    def test_the_generated_reference_pages_match_the_code(self):
+        """The docs' command, model and pack pages are generated; a change to their source must reach them."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("docs_reference", KIT_ROOT / "scripts" / "docs-reference.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(module.stale(), [], "run: python3 -I scripts/docs-reference.py")
+
+    def test_every_page_is_in_the_docs_navigation(self):
+        nav = (KIT_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+        pages = sorted(str(path.relative_to(KIT_ROOT / "docs")) for path in (KIT_ROOT / "docs").rglob("*.md"))
+        self.assertEqual([page for page in pages if f" {page}" not in nav and f"- {page}" not in nav], [])
 
     def test_package_lists_are_plain_names_and_core_comes_first(self):
         core = deps.packages(["core"])

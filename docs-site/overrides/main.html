@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block content %}
+  {{ super() }}
+  {% if page and page.file and page.file.src_uri != "index.md" %}
+    <aside class="coworker-page-help">
+      Something on this page wrong or unclear?
+      <a href="https://github.com/AlveeeRahman/local-coworker/issues/new?title={{ ('Docs: ' ~ page.title) | urlencode }}&amp;labels=documentation">Tell us in an issue</a>{% if page.edit_url %}, or <a href="{{ page.edit_url }}">edit the page</a>{% endif %}.
+    </aside>
+  {% endif %}
+{% endblock %}

@@ -262,6 +262,10 @@ class Answers(unittest.TestCase):
             ui.Answers({"models": ["zzz"]}).checklist("models", "?", [("a", "A", False)])
         with self.assertRaises(KitError):
             ui.Answers({"brain": "moon"}).choose("brain", "?", [("local", "L")])
+        windows = [("auto", "A"), ("131072", "128K")]
+        self.assertEqual(ui.Answers({"context_window": 131072}).choose("context_window", "?", windows), "131072")
+        with self.assertRaises(KitError):
+            ui.Answers({"context_window": True}).choose("context_window", "?", windows)
 
     def test_enter_through_every_question_gives_a_plan(self):
         options = wizard.ask(ui.Answers({}), machine(20, 60), {"root": "/tmp/x", "tandem": True})
@@ -284,6 +288,19 @@ class Answers(unittest.TestCase):
                              machine(0, 8), {"root": "/tmp/x"})
         self.assertEqual(list(options["keys"]), ["openrouter"])
         self.assertNotIn("models", options)
+
+
+    def test_an_answers_file_can_name_models_by_link(self):
+        """docs/answers.example.json and the no-model error both point people at model_links."""
+        from kit import cli
+        self.assertEqual(cli.links_from_answers({"model_links": ["user/repo:Q4_K_M"]}), ["user/repo:Q4_K_M"])
+        self.assertEqual(cli.links_from_answers(None), [])
+        for wrong in ("user/repo", [1]):
+            with self.assertRaises(KitError):
+                cli.links_from_answers({"model_links": wrong})
+        options = wizard.ask(ui.Answers({"models": []}), machine(20, 60),
+                             {"root": "/tmp/x", "tandem": True, "model_links": ["user/repo:Q4_K_M"]})
+        self.assertEqual(options["model_links"], ["user/repo:Q4_K_M"])
 
 
 class Llmfit(unittest.TestCase):

@@ -18,7 +18,7 @@ from .util import KitError, human, say, warn
 
 LINKS = ("coworker", "hermes-coworker", "hermes-loop", "hermes-brain", "kit")
 # Downloaded, built or generated: all of it comes back with a new install.
-PROGRAM = ("hermes-agent", "installs", "tools", "runtimes", "runtime", "cache", "audio_cache", "image_cache",
+PROGRAM = ("hermes-agent", "installs", "engine", "tools", "runtimes", "runtime", "cache", "audio_cache", "image_cache",
            "lsp", "logs", "checks", "bin", "telemetry")
 
 
@@ -69,7 +69,10 @@ def _model_files(root: Path) -> list[Path]:
             found.append(root / "models" / str(name).rsplit("/", 1)[-1])
         if record.get("projector"):
             found.append(root / "models" / "assets" / str(record["projector"]).rsplit("/", 1)[-1])
-    found.append(root / "models" / "speech")
+    # The speech models are the kit's; the voice someone recorded for Qwen3-TTS to copy is theirs.
+    speech = root / "models" / "speech"
+    if speech.is_dir() and not speech.is_symlink():
+        found += [item for item in sorted(speech.iterdir()) if item.name != "voices"]
     inside = (root / "models").resolve()
     return [item for item in found
             if (item.exists() or item.is_symlink()) and inside in item.absolute().parents]

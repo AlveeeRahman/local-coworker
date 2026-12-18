@@ -102,7 +102,7 @@ kit report                      # a description of the install that is safe to p
 kit uninstall                   # remove the program; your notes, keys and settings stay unless --purge
 ```
 
-How this project is held to reproducibility, given that an AI agent wrote most of it: [docs/reproducibility.md](docs/reproducibility.md). How the browser and desktop tools work together, and what was changed in DeskDive: [docs/desktop-and-browser.md](docs/desktop-and-browser.md). Something not working: [docs/troubleshooting.md](docs/troubleshooting.md). Updating and removing: [docs/lifecycle.md](docs/lifecycle.md). What contacts the network and what is collected (by this kit: nothing): [docs/network-and-privacy.md](docs/network-and-privacy.md).
+The full documentation, from the first install to every `kit` option, is in [docs/](docs/index.md), and builds into a searchable site. How this project is held to reproducibility, given that an AI agent wrote most of it: [docs/reproducibility.md](docs/reproducibility.md). How the browser and desktop tools work together, and what was changed in DeskDive: [docs/desktop-and-browser.md](docs/desktop-and-browser.md). Something not working: [docs/troubleshooting.md](docs/troubleshooting.md). Updating and removing: [docs/lifecycle.md](docs/lifecycle.md). What contacts the network and what is collected (by this kit: nothing): [docs/network-and-privacy.md](docs/network-and-privacy.md).
 
 In the chat:
 
@@ -249,7 +249,8 @@ patches/            hermes-agent, tandem.cpp, deskdive
 overlay/            launchers, plugins, skills and checks copied into the install
 tests/              unit tests and the interface driver
 dependencies.json   everything the kit needs from the machine; checked by a test, the installer and CI
-docs/               reproducibility, dependencies, troubleshooting, installing and removing, network and privacy
+docs/               the documentation; mkdocs.yml builds it into a site (docs/about/these-docs.md)
+docs-site/          the site's link hook and page template
 docs/assets/        the logo, banners and their source; left out of release archives and source downloads
 scripts/            build-release.sh, and the container tests: clean-room.sh and cuda-build-check.sh
 ```
@@ -258,6 +259,7 @@ Why Python's standard library and not TypeScript or Rust: an installer has to ru
 
 ## Acknowledgements
 
+<!-- --8<-- [start:acknowledgements] -->
 Local Coworker is an installer and a set of joins. Nearly everything it installs is other people's work, fetched from their own repositories and left under their licences. This project adds the installer, three sets of patches, two plugins, four skills, and the checks that hold the whole thing together.
 
 | Whose work | What it is here | What this project changed |
@@ -292,6 +294,7 @@ Most of the code in this repository was written by an AI coding agent (Claude, t
 If your work is used here and is not named, or is named wrongly, please open an issue.
 
 Third-party code is fetched from its own repository at install time and keeps its own licence: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Model weights are downloaded from their publishers and keep theirs; two catalogue entries are labelled by their publisher as uncensored and are never selected by default.
+<!-- --8<-- [end:acknowledgements] -->
 
 ## Name and logo
 

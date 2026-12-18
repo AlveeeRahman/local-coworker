@@ -1,0 +1,196 @@
+# The documentation site. Build it with:
+#
+#   python3 -m venv .venv-docs && .venv-docs/bin/pip install --require-hashes -r locks/docs/requirements.txt
+#   .venv-docs/bin/mkdocs build --strict          # writes site/
+#   .venv-docs/bin/mkdocs serve                   # preview at http://127.0.0.1:8000
+#
+# SITE_URL sets the address the site will be served from (used for canonical
+# links, the sitemap and the search index). docs/about/these-docs.md says how
+# to host it.
+
+site_name: local-coworker docs
+site_description: >-
+  Documentation for local-coworker, the easy, plug-and-play local Hermes Agent:
+  install, models, browser and desktop control, voice, memory, skills, and the kit command.
+site_url: !ENV [SITE_URL, "https://alveeerahman.github.io/local-coworker/"]
+site_author: local-coworker contributors
+repo_url: https://github.com/AlveeeRahman/local-coworker
+repo_name: AlveeeRahman/local-coworker
+edit_uri: edit/main/docs/
+copyright: >-
+  local-coworker is MIT-licensed. Hermes Agent is made by Nous Research; this is an independent project.
+  The name and the Ember logo are not covered by the licence.
+
+docs_dir: docs
+site_dir: site
+strict: true
+
+validation:
+  # Links to files outside docs/ (SECURITY.md, pins.json, ...) are fine on GitHub, where the
+  # pages are also read. docs-site/hooks.py turns each into a link to the file on GitHub and
+  # stops the build for any link it cannot resolve, so none is left broken.
+  links:
+    not_found: info
+    absolute_links: info
+    unrecognized_links: info
+    anchors: warn
+  nav:
+    omitted_files: warn
+    not_found: warn
+
+hooks:
+  - docs-site/hooks.py
+
+theme:
+  name: material
+  custom_dir: docs-site/overrides
+  language: en
+  logo: assets/logo/ember-icon.svg
+  favicon: assets/logo/ember-icon.svg
+  font: false            # the system's own fonts: no request to a font service
+  icon:
+    repo: fontawesome/brands/github
+    edit: material/pencil-outline
+    admonition:
+      note: material/information-outline
+      info: material/information-outline
+      tip: material/lightbulb-on-outline
+      success: material/check-circle-outline
+      warning: material/alert-outline
+      danger: material/alert-octagon-outline
+      example: material/console-line
+      question: material/help-circle-outline
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.indexes
+    - navigation.path
+    - navigation.top
+    - navigation.footer
+    - navigation.tracking
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - search.share
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+    - content.action.edit
+    - content.tooltips
+
+extra_css:
+  - stylesheets/coworker.css
+
+extra:
+  generator: false
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/AlveeeRahman/local-coworker
+      name: Source code on GitHub
+    - icon: material/bug-outline
+      link: https://github.com/AlveeeRahman/local-coworker/issues/new/choose
+      name: Report a problem
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+plugins:
+  - search
+
+nav:
+  - Home: index.md
+  - Get started:
+      - get-started/index.md
+      - What it is: get-started/overview.md
+      - System requirements: get-started/requirements.md
+      - Install: get-started/install.md
+      - The installer, question by question: get-started/installer-walkthrough.md
+      - First steps: get-started/first-steps.md
+  - Guides:
+      - guides/index.md
+      - Models: guides/models.md
+      - Cloud models and keys: guides/cloud-models.md
+      - Context window: guides/context-window.md
+      - Browser and desktop control: guides/browser-and-desktop.md
+      - Voice: guides/voice.md
+      - Project memory: guides/project-memory.md
+      - Skills: guides/skills.md
+      - Extra plugins: guides/plugins.md
+      - Installing without questions: guides/unattended.md
+      - Updating and removing: lifecycle.md
+  - Concepts:
+      - concepts/index.md
+      - How it fits together: concepts/architecture.md
+      - Engines and speed: concepts/engines.md
+      - How browser and desktop work together: desktop-and-browser.md
+      - Security model: concepts/security.md
+      - Network and privacy: network-and-privacy.md
+      - Reproducibility: reproducibility.md
+  - Reference:
+      - reference/index.md
+      - kit commands: reference/kit-commands.md
+      - In the chat: reference/chat-commands.md
+      - Answers file: reference/answers-file.md
+      - Environment variables: reference/environment-variables.md
+      - Files and folders: reference/files-and-folders.md
+      - Model catalogue: reference/model-catalog.md
+      - Skill packs and plugins: reference/packs.md
+      - What the machine needs: dependencies.md
+      - Glossary: reference/glossary.md
+  - Help:
+      - help/index.md
+      - Troubleshooting: troubleshooting.md
+      - Questions and answers: help/faq.md
+      - Reporting a problem: help/reporting.md
+  - Release notes: release-notes.md
+  - About:
+      - about/index.md
+      - Acknowledgements: about/acknowledgements.md
+      - Security policy: about/security-policy.md
+      - Contributing: about/contributing.md
+      - About these docs: about/these-docs.md

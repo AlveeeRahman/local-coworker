@@ -87,7 +87,7 @@ kit uninstall --kit        # also delete the kit itself (~/.local/share/local-co
 - the program: Hermes, the engine, tools, caches, logs, the launchers, and the model files this kit downloaded;
 - the commands in `~/.local/bin` that point at this install (`coworker`, `hermes-coworker`, `hermes-loop`, `hermes-brain`). A command that points somewhere else is left alone. The `kit` command stays, so you can install again; it goes with `--kit`.
 
-It keeps, in the install folder: your notes (`ObsidianVault`), keys (`.env`), settings (`config.yaml`, `SOUL.md`), chat history, your own skills and plugins, and any model file you put there yourself. Install into the same folder again and they are picked up.
+It keeps, in the install folder: your notes (`ObsidianVault`), keys (`.env`), settings (`config.yaml`, `SOUL.md`), chat history, skills and plugins, the voice you recorded for spoken replies (`models/speech/voices`), and any model file you put there yourself. Install into the same folder again and they are picked up.
 
 `--purge` deletes the folder with all of that in it. It asks first, and `--yes` is needed to do it without a terminal.
 

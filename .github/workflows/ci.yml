@@ -51,7 +51,7 @@ jobs:
         if: matrix.python == '3.12'
         run: |
           python -m pip install --quiet --require-hashes -r locks/dev/requirements.txt
-          python -m pyflakes kit overlay tests
+          python -m pyflakes kit overlay tests scripts docs-site
       - name: Shell scripts pass shellcheck at error level
         if: matrix.python == '3.12'
         run: shellcheck --severity=error install.sh kit.sh get.sh scripts/*.sh

@@ -1,0 +1,2 @@
+# The documentation site: `mkdocs build` with the Material theme. Not needed to install or run the kit.
+mkdocs-material==9.8.3
