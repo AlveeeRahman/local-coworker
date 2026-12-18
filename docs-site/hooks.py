@@ -24,6 +24,21 @@ ATTRIBUTE = re.compile(r'(\b(?:href|src)=")([^"]+)(")')
 SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
 
+MERMAID = "assets/vendor/mermaid/mermaid.min.js"
+
+
+def on_config(config):
+    """Use the pinned Mermaid copy when docs-site/package.py vendor has fetched it.
+
+    Material draws diagrams with the global `mermaid` when a page already has it, and
+    loads Mermaid from unpkg.com otherwise. docs-site/overrides/main.html adds the copy
+    to the pages that have a diagram, so the site loads nothing from another host.
+    """
+    if (Path(config.docs_dir) / MERMAID).is_file():
+        config.extra["coworker_mermaid"] = MERMAID
+    return config
+
+
 def _inside(path: Path, folder: Path) -> bool:
     try:
         path.relative_to(folder)

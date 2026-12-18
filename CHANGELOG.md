@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The documentation site's address is now https://buildforpeople.dev/docs/local-coworker/. GitHub Pages keeps a mirror, and its canonical links point at that address. The `docs` workflow also packs the whole site as `local-coworker-docs.tar.gz`, with `docs-version.json` naming the commit, at the root of the Pages copy.
+- The documentation site ships its own copy of Mermaid 11.17.2 for the diagrams, pinned by hash in `locks/docs/vendor.json`, so no page loads code from a CDN.
+
 ## 1.0.3 - 2026-12-18
 
 - Documentation for every feature and skill: a page on how DeskDive was fixed and integrated, every one of the 64 skills an install can hold, the workflow add-ons, the trace log, checking and measuring, every `kit add` component, and every setting the kit writes. A test fails when something the kit can install or run is missing from the docs.

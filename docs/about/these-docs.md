@@ -2,6 +2,8 @@
 
 These pages are Markdown files in the repository's `docs/` folder. They read on GitHub as they are, and [MkDocs](https://www.mkdocs.org/) with the [Material theme](https://squidfunk.github.io/mkdocs-material/) builds them into this site.
 
+The site's address is [buildforpeople.dev/docs/local-coworker](https://buildforpeople.dev/docs/local-coworker/). GitHub Pages keeps a mirror at [alveeerahman.github.io/local-coworker](https://alveeerahman.github.io/local-coworker/).
+
 ## How they are kept accurate
 
 - **Generated where possible.** The [kit command reference](../reference/kit-commands.md) is read from the kit's own argument parser, the [model catalogue](../reference/model-catalog.md) from `catalog/models.json`, the [packs](../reference/packs.md) from `pins.json` and `catalog/skill-map.json`, and [What the machine needs](../dependencies.md) from `dependencies.json`. A unit test fails when any of them falls behind its source.
@@ -16,6 +18,7 @@ From a copy of the repository:
 ```bash
 python3 -m venv .venv-docs
 .venv-docs/bin/pip install --require-hashes -r locks/docs/requirements.txt
+python3 -I docs-site/package.py vendor   # the pinned copy of Mermaid, which draws the diagrams
 .venv-docs/bin/mkdocs serve          # preview at http://127.0.0.1:8000, rebuilt on every save
 .venv-docs/bin/mkdocs build          # the finished site, in site/
 ```
@@ -29,6 +32,7 @@ The build needs Python (CI uses 3.12, the version the lock file is made for) and
 | `docs-site/hooks.py` | Turns links to files outside `docs/` (such as `../SECURITY.md`) into links to GitHub, and stops the build on a link to nothing |
 | `docs-site/overrides/main.html` | The "Something on this page wrong?" line under each page |
 | `scripts/docs-reference.py` | Regenerates the reference pages: `python3 -I scripts/docs-reference.py` |
+| `docs-site/package.py` | Fetches the Mermaid copy pinned in `locks/docs/vendor.json`, and packs the built site as `local-coworker-docs.tar.gz` |
 
 ## Hosting the site
 
@@ -44,7 +48,7 @@ SITE_URL=https://docs.example.org/local-coworker/ .venv-docs/bin/mkdocs build
 
     1. In the repository's **Settings → Pages**, set **Source** to **GitHub Actions**.
     2. In **Settings → Secrets and variables → Actions → Variables**, add `DOCS_PAGES` with the value `true`.
-    3. Optionally add `DOCS_SITE_URL`, the address the site will be served from. Without it the site is built for `https://alveeerahman.github.io/local-coworker/`.
+    3. Optionally add `DOCS_SITE_URL`, the address the site will be served from. Without it the site is built for `https://buildforpeople.dev/docs/local-coworker/`, so the Pages copy's canonical links point there.
 
     The next push to `main` publishes it.
 
@@ -54,7 +58,7 @@ SITE_URL=https://docs.example.org/local-coworker/ .venv-docs/bin/mkdocs build
 
     | Setting | Value |
     |---|---|
-    | Build command | `pip install --require-hashes -r locks/docs/requirements.txt && mkdocs build` |
+    | Build command | `pip install --require-hashes -r locks/docs/requirements.txt && python3 -I docs-site/package.py vendor && mkdocs build` |
     | Output folder | `site` |
     | Environment | `SITE_URL` set to the site's address; Python 3.12 |
 
@@ -62,9 +66,9 @@ SITE_URL=https://docs.example.org/local-coworker/ .venv-docs/bin/mkdocs build
 
     Build the site with `SITE_URL` set to the path it will be served under, such as `https://buildforpeople.dev/docs/local-coworker/`, and copy `site/` there. All links in the built site are relative, so it works under any path.
 
-    The `docs` workflow also uploads every build as an artifact named `docs-site`, which a deployment elsewhere can download.
+    The `docs` workflow also uploads every build as an artifact named `docs-site`, which a deployment elsewhere can download. Each build packs the whole site as `local-coworker-docs.tar.gz`, with `docs-version.json` beside it naming the commit it was built from, and the GitHub Pages copy carries both at its root.
 
-The site makes no requests to other services when it is read, with one exception: pages with diagrams load the Mermaid library from a public CDN to draw them. Fonts are the reader's own system fonts.
+Scripts, styles and the Mermaid library that draws the diagrams load from the site's own address. Fonts are the reader's own system fonts. The repository link in the header can ask GitHub's API for the star and fork counts, and shows the link without them when it gets no answer.
 
 ## Writing a page
 
