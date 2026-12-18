@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Release archives and GitHub's source downloads no longer include `docs/assets/` (the logo, banners and their source). The README says the local-coworker name and the Ember logo are not covered by the MIT licence.
-- A banner at the top of the README with Ember, the local-coworker mascot, in a light version and a dark version for dark mode. The banners, logo SVGs, a 512 px app icon and the 1280 by 640 social preview are in `docs/assets/`, and `docs/assets/logo/source/build_logo.py` rebuilds them all from the saved sprite grid. The README's opening line now says what this is: an easy, plug-and-play local Hermes Agent.
+- A banner at the top of the README with Ember, the local-coworker mascot, in a light version and a dark version for dark mode. The banners, logo SVGs, a 512 px app icon and the 1280 by 640 social preview are in `docs/assets/`, and `docs/assets/logo/source/build_logo.py` rebuilds them all from the saved sprite grid. The README's opening line now says what this is: an easy, plug-and-play local Hermes Agent. The README banners are cut to the drawing (1280 by 384); the social preview stays 1280 by 640, and the build script makes both.
 - `.github` is no longer marked export-ignore, which had hidden the workflows from OpenSSF Scorecard's scanner; the release build leaves it out by name instead.
 - Badges at the top of the README, in the Ember palette: release, licence, OpenSSF Scorecard, CI, CUDA build and CodeQL, all read live. A unit test keeps typed-in badges out. Under the banner, the heading and tagline it already shows are not repeated.
 

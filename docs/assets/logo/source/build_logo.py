@@ -22,6 +22,9 @@ HERE = Path(__file__).resolve().parent
 LOGO = HERE.parent
 ASSETS = LOGO.parent
 ALT = "Ember, the local-coworker mascot: a small amber flame with a face, sitting on a heatsink"
+# The README banners are the 1280x640 social card cut down to the drawing plus 48 px above
+# and below it, so the README has no wide empty band. The social preview stays 1280x640.
+README_CROP = (0, 124, 1280, 508)
 
 data = json.loads((HERE / "ember.json").read_text())
 GRID, VARS = data["grid"], data["vars"]
@@ -68,7 +71,8 @@ def banner(font_path, variant, bg, ink, accent, tagline, body, out):
     small = font(29, "Regular")
     d.text((x, 370), "A private AI coworker on your own Linux PC", font=small, fill=body)
     d.text((x, 408), "and NVIDIA GPU, installed by one command.", font=small, fill=body)
-    im.save(out)
+    im.crop(README_CROP).save(out, optimize=True)
+    return im
 
 
 def main():
@@ -80,10 +84,10 @@ def main():
     (LOGO / "ember-icon.svg").write_text(ember_svg("darkA", tile="#161E2A"))
     cairosvg.svg2png(bytestring=ember_svg("darkA", tile="#161E2A").encode(),
                      write_to=str(LOGO / "ember-icon-512.png"), output_width=512, output_height=512)
-    banner(font_path, "darkA", "#000000", "#F4F3EF", "#3CC2B2", "#E6EAEF", "#9AA5B1", ASSETS / "banner-dark.png")
+    dark = banner(font_path, "darkA", "#000000", "#F4F3EF", "#3CC2B2", "#E6EAEF", "#9AA5B1", ASSETS / "banner-dark.png")
     banner(font_path, "light", "#FFFFFF", "#121A24", "#1A8F82", "#121A24", "#4B5563", ASSETS / "banner-light.png")
-    # GitHub's social preview card uses the dark banner.
-    (ASSETS / "social-preview.png").write_bytes((ASSETS / "banner-dark.png").read_bytes())
+    # GitHub's social preview card is the dark banner at its full 1280x640.
+    dark.save(ASSETS / "social-preview.png")
 
 
 if __name__ == "__main__":
