@@ -1,6 +1,13 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/ember-dark.svg">
+    <img src="docs/assets/logo/ember-light.svg" alt="Ember, the local-coworker mascot: a small amber flame with a face, sitting on a heatsink" width="160">
+  </picture>
+</p>
+
 # Local Coworker
 
-<p align="center"><b>A private AI coworker on your own machine, installed by one command.</b></p>
+<p align="center"><b>Easy, plug-and-play local Hermes Agent: a private AI coworker on your own machine, installed by one command.</b></p>
 
 <p align="center">
   <a href="https://github.com/AlveeeRahman/local-coworker/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AlveeeRahman/local-coworker?label=release"></a>

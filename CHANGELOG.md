@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Ember, the local-coworker mascot, at the top of the README, with a light version and a dark version for dark mode. The SVGs, a 512 px app icon and a 1280 by 640 social preview are in `docs/assets/`. The README's opening line now says what this is: an easy, plug-and-play local Hermes Agent.
 - `.github` is no longer marked export-ignore, which had hidden the workflows from OpenSSF Scorecard's scanner; the release build leaves it out by name instead.
 - Badges at the top of the README: release, licence, CI, CUDA build, CodeQL, and what the kit pins and tests. A unit test keeps the typed-in ones in step with the pins and workflows.
 
