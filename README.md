@@ -12,7 +12,7 @@
   <a href="https://github.com/AlveeeRahman/local-coworker/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/AlveeeRahman/local-coworker/codeql.yml?branch=main&label=CodeQL"></a>
 </p>
 
-One script that installs a private AI coworker on your own machine: [Hermes Agent](https://github.com/NousResearch/hermes-agent) running local models, with project memory, a web browser, desktop control and voice. It reproduces a setup that was built and tested by hand on one workstation, so the next machine does not need the same week of work.
+It sets up [Hermes Agent](https://github.com/NousResearch/hermes-agent) with local models, project memory, a web browser, desktop control and voice. It reproduces a setup that was built and tested by hand on one workstation, so the next machine does not need the same week of work.
 
 **Linux x86_64 only for now.** macOS and Windows are not supported yet, and testers are wanted: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -25,8 +25,6 @@ curl -fsSL https://github.com/AlveeeRahman/local-coworker/releases/latest/downlo
 ```
 
 That script downloads the latest release, checks it against the SHA-256 written inside the script itself, unpacks it under `~/.local/share/local-coworker` and starts the installer. It never runs `sudo`. To read it before running it, or to check a release's build provenance yourself, see [docs/lifecycle.md](docs/lifecycle.md).
-
-If that address answers "Not Found", no release has been published yet; install from source.
 
 From source instead, for contributors:
 

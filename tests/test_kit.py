@@ -842,7 +842,7 @@ class Badges(unittest.TestCase):
     def test_status_badges_point_at_workflows_that_exist(self):
         import re
         readme = (KIT_ROOT / "README.md").read_text(encoding="utf-8")
-        head = readme[:readme.index("One script that installs")]
+        head = readme[:readme.index("It sets up [Hermes Agent]")]
         self.assertNotIn("img.shields.io/badge/", head)          # no typed-in badges
         workflows = KIT_ROOT / ".github" / "workflows"
         if not workflows.is_dir():
