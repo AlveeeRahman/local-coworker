@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/ember-dark.svg">
-    <img src="docs/assets/logo/ember-light.svg" alt="Ember, the local-coworker mascot: a small amber flame with a face, sitting on a heatsink" width="160">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
+    <img src="docs/assets/banner-light.png" alt="local-coworker banner: Ember, a small amber flame with a face sitting on a heatsink, beside the words: Easy, plug-and-play local Hermes Agent. A private AI coworker on your own Linux PC and NVIDIA GPU, installed by one command." width="100%">
   </picture>
 </p>
 
