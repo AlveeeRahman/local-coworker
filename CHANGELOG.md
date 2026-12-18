@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.3 - 2026-12-18
 
+- Documentation for every feature and skill: a page on how DeskDive was fixed and integrated, every one of the 64 skills an install can hold, the workflow add-ons, the trace log, checking and measuring, every `kit add` component, and every setting the kit writes. A test fails when something the kit can install or run is missing from the docs.
 - Documentation site: getting started, guides, concepts, reference and help, in `docs/`, built with MkDocs and the Material theme in the Ember colours. The command, model-catalogue and pack references are generated from the code (`scripts/docs-reference.py`) and a test fails when they fall behind. The `docs` workflow builds the site with `--strict` on every change and can publish it to GitHub Pages.
 - An answers file's `model_links` is now read. The example file and the installer's own advice named it, but it was ignored.
 - An answers file may give a choice as a number, such as `"context_window": 131072`.

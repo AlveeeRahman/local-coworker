@@ -1,6 +1,6 @@
 # System requirements
 
-<span class="applies-to">Applies to release 1.0.2</span>
+<span class="applies-to">Applies to release 1.0.3</span>
 
 ## Operating system
 

@@ -2,7 +2,7 @@
 
 local-coworker is an installer and a set of joins. It puts [Hermes Agent](https://github.com/NousResearch/hermes-agent), an open-source AI agent by Nous Research, on your Linux PC and sets it up as a private coworker that runs on your own hardware.
 
-<span class="applies-to">Applies to release 1.0.2 · Linux x86_64</span>
+<span class="applies-to">Applies to release 1.0.3 · Linux x86_64</span>
 
 ## Why it exists
 
