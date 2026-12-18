@@ -93,6 +93,8 @@ class Answers:
 
     def choose(self, key, question, options, default=None, detail=""):
         value = self._get(key, default if default is not None else options[0][0])
+        if isinstance(value, int) and not isinstance(value, bool):
+            value = str(value)          # "context_window": 131072 means the choice "131072"
         if value not in [tag for tag, _ in options]:
             raise KitError(f"answer '{value}' for {key} is not one of: {', '.join(tag for tag, _ in options)}")
         return value

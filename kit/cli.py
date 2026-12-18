@@ -58,6 +58,14 @@ def load_answers(path: str | None) -> dict | None:
     return answers
 
 
+def links_from_answers(answers: dict | None) -> list[str]:
+    """Models by link are not a question of their own, so an answers file names them in model_links."""
+    links = (answers or {}).get("model_links") or []
+    if not isinstance(links, list) or not all(isinstance(item, str) for item in links):
+        raise KitError('model_links in the answers file must be a list of links, for example ["user/repo:Q4_K_M"]')
+    return links
+
+
 def make_context(args, *, root: Path | None = None, answers: dict | None = None) -> Context:
     root = (root or (Path(args.root).expanduser() if getattr(args, "root", None) else default_root())).resolve()
     dry = bool(getattr(args, "dry_run", False))
@@ -105,6 +113,7 @@ def cmd_install(args) -> int:
                "tandem": not args.no_tandem, "links": not args.no_links}
     if args.engine_binary:
         options["tandem"] = True
+    options["model_links"] = links_from_answers(answers)
     token = os.environ.get("HF_TOKEN")
     try:
         while True:
@@ -725,8 +734,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--live", action="store_true", help="also load the default model and ask it to answer")
     p.set_defaults(func=cmd_doctor)
     p = sub.add_parser("probe", help="show what the kit sees on this machine")
-    p.add_argument("--root")
-    p.add_argument("--json", action="store_true")
+    p.add_argument("--root", help="measure free disk space where this folder is (default: your home folder)")
+    p.add_argument("--json", action="store_true", help="print the scan as JSON")
     p.set_defaults(func=cmd_probe)
     p = sub.add_parser("models", help="catalog | llmfit [use-case] | suggest [words] | inspect LINK | verify")
     common(p)
