@@ -4,3 +4,4 @@ __pycache__/
 .env
 site/
 .venv-docs/
+docs/assets/vendor/

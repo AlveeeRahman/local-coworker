@@ -4,6 +4,9 @@
 #   .venv-docs/bin/mkdocs build --strict          # writes site/
 #   .venv-docs/bin/mkdocs serve                   # preview at http://127.0.0.1:8000
 #
+# Run `python3 -I docs-site/package.py vendor` first to ship the pinned Mermaid
+# copy with the site. Without it, diagrams load Mermaid from unpkg.com.
+#
 # SITE_URL sets the address the site will be served from (used for canonical
 # links, the sitemap and the search index). docs/about/these-docs.md says how
 # to host it.
@@ -12,7 +15,7 @@ site_name: local-coworker docs
 site_description: >-
   Documentation for local-coworker, the easy, plug-and-play local Hermes Agent:
   install, models, browser and desktop control, voice, memory, skills, and the kit command.
-site_url: !ENV [SITE_URL, "https://alveeerahman.github.io/local-coworker/"]
+site_url: !ENV [SITE_URL, "https://buildforpeople.dev/docs/local-coworker/"]
 site_author: local-coworker contributors
 repo_url: https://github.com/AlveeeRahman/local-coworker
 repo_name: AlveeeRahman/local-coworker

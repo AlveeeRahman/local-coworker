@@ -34,4 +34,6 @@ The files in `patches/` are changes to Hermes Agent, Tandem.cpp and DeskDive and
 
 `overlay/plugins/desktop-control`, `overlay/plugins/project-brain`, the skills in `overlay/skills` and everything in `kit/` were written for this project and are MIT licensed. One of those skills, `overlay/skills/research/agent-reach`, is a Hermes adaptation of [Agent-Reach](https://github.com/Panniantong/Agent-Reach) (MIT).
 
+[Mermaid](https://github.com/mermaid-js/mermaid) (MIT) draws the documentation site's diagrams, and the site ships its own copy. `docs-site/package.py vendor` fetches it at the version and hashes in `locks/docs/vendor.json` and puts its licence beside it.
+
 Model weights are not part of this repository. The installer downloads the ones you choose from their publishers on Hugging Face and shows where each comes from. Read a model's licence on its page before using it for anything that matters.

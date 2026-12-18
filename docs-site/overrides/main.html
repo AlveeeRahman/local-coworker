@@ -9,3 +9,10 @@
     </aside>
   {% endif %}
 {% endblock %}
+
+{% block scripts %}
+  {% if config.extra.coworker_mermaid and page and page.content and 'class="mermaid"' in page.content %}
+    <script src="{{ config.extra.coworker_mermaid | url }}"></script>
+  {% endif %}
+  {{ super() }}
+{% endblock %}
