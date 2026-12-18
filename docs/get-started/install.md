@@ -1,6 +1,6 @@
 # Install
 
-<span class="applies-to">Applies to release 1.0.2 · Linux x86_64 · run as your own user, not root</span>
+<span class="applies-to">Applies to release 1.0.3 · Linux x86_64 · run as your own user, not root</span>
 
 ## Before you start
 

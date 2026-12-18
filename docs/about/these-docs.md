@@ -7,7 +7,7 @@ These pages are Markdown files in the repository's `docs/` folder. They read on 
 - **Generated where possible.** The [kit command reference](../reference/kit-commands.md) is read from the kit's own argument parser, the [model catalogue](../reference/model-catalog.md) from `catalog/models.json`, the [packs](../reference/packs.md) from `pins.json` and `catalog/skill-map.json`, and [What the machine needs](../dependencies.md) from `dependencies.json`. A unit test fails when any of them falls behind its source.
 - **One source for shared text.** The release notes, security policy, contributing guide and acknowledgements are pulled in from the files at the repository's root, not copied.
 - **Built strictly.** The site is built with `--strict` on every change. A link to a page or heading that does not exist stops the build.
-- **Checked against the code.** The pages describe release 1.0.2. Statements about behaviour were checked against the code when they were written; numbers come from measurements on the test host, which the pages name.
+- **Checked against the code.** The pages describe release 1.0.3. Statements about behaviour were checked against the code when they were written; numbers come from measurements on the test host, which the pages name.
 
 ## Building the site
 
