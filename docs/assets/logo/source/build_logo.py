@@ -6,8 +6,9 @@ License, from Google Fonts or github.com/floriankarsten/space-grotesk):
 
     python3 docs/assets/logo/source/build_logo.py /path/to/SpaceGrotesk.ttf
 
-ember.json holds the 20x20 sprite grid and the colour sets. "light" is the
-original Ember. "darkA" is the approved dark version: only the outline and the
+ember.json holds the sprite grid (18 wide, 23 tall: the approved finer Ember of
+17 Dec 2026, with pixels about 30% smaller than the first 14 x 18 drawing, which
+is kept as "grid_v1") and the colour sets. "light" is the original Ember. "darkA" is the approved dark version: only the outline and the
 heatsink turn light, the mouth stays dark and the pupils are sky blue.
 "darkB" and "lightA" are the rejected alternatives, kept for reference.
 """
@@ -30,18 +31,27 @@ data = json.loads((HERE / "ember.json").read_text())
 GRID, VARS = data["grid"], data["vars"]
 
 
-def ember_svg(variant, tile=None):
+def ember_svg(variant, tile=None, fill=None):
+    """Ember as an SVG. Without a tile the drawing sits in a square one cell wider
+    than the grid on every side. With a tile it fills `fill` of the tile's height
+    (0.88 by default, the size approved for the website icon)."""
     pal = VARS[variant]
+    h, w = len(GRID), len(GRID[0])
+    if tile:
+        size, s = 24, 24 * (fill or 0.88) / h
+    else:
+        size, s = max(w, h) + 2, 1
+    ox, oy = (size - w * s) / 2, (size - h * s) / 2
     rects = []
     for y, row in enumerate(GRID):
         for x, c in enumerate(row):
             if c == ".":
                 continue
             colour = pal["rim"] if c == "K" else pal[c]
-            rects.append(f'<rect x="{x + 1}" y="{y + 2}" width="1" height="1" fill="{colour}"/>')
-    back = f'<rect x="-1" y="-1" width="24" height="24" rx="5.5" fill="{tile}"/>' if tile else ""
-    box = "-1 -1 24 24" if tile else "0 0 22 22"
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{box}" width="512" height="512" '
+            rects.append(f'<rect x="{ox + x * s:g}" y="{oy + y * s:g}" width="{s + 0.02 if tile else 1:g}" '
+                         f'height="{s + 0.02 if tile else 1:g}" fill="{colour}"/>')
+    back = f'<rect width="24" height="24" rx="5.5" fill="{tile}"/>' if tile else ""
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}" width="512" height="512" '
             f'shape-rendering="crispEdges" role="img" aria-label="{ALT}">'
             f'<title>Ember</title>{back}{"".join(rects)}</svg>\n')
 
