@@ -1,0 +1,10 @@
+This skill was put together from three skills of
+https://github.com/K-Dense-AI/scientific-agent-skills. The collection is under the MIT License
+(LICENSE). Each of the three names a licence of its own:
+
+- scikit-learn, by K-Dense Inc.: BSD 3-Clause (LICENSE-BSD-3-Clause)
+- transformers, by K-Dense Inc.: Apache License 2.0 (LICENSE-Apache-2.0)
+- timesfm-forecasting, by Clayton Young / Superior Byte Works, LLC: Apache License 2.0
+
+Changed: the three were joined into one skill with a page that routes to them, and the paths between
+their files were adjusted.

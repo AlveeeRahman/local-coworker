@@ -1,7 +1,7 @@
 name: release
 
 # Builds a release from a version tag (v1.2.3):
-#   local-coworker-<version>.tar.gz   the kit
+#   local-coworker-<version>.tar.gz   Local Coworker
 #   get.sh                            the one-line installer, carrying that archive's SHA-256
 #   VERSION, SHA256SUMS
 #   local-coworker-<version>.intoto.jsonl   Sigstore build provenance, also registered as a GitHub attestation
@@ -39,13 +39,13 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: The tag matches the kit's version
+      - name: The tag matches Local Coworker's version
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          have="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' kit/__init__.py)"
+          have="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/local_coworker/__init__.py)"
           if [ "v$have" != "$TAG" ]; then
-            echo "tag $TAG but kit/__init__.py says $have" >&2
+            echo "tag $TAG but src/local_coworker/__init__.py says $have" >&2
             exit 1
           fi
           grep -q "^## $have" CHANGELOG.md || { echo "CHANGELOG.md has no section for $have" >&2; exit 1; }

@@ -1,0 +1,16 @@
+{
+  "root": "~/coworker",
+  "brain": "local",
+  "engine": "tandem",
+  "models": ["Qwen4-35B-A3B-UD-IQ4_XS", "Qwen3.8-27B-UD-Q4_K_M"],
+  "model_links": [],
+  "vision": true,
+  "context_window": "auto",
+  "components": ["memory", "addons", "skills", "browser", "desktop", "reader", "voice", "listen"],
+  "skill_packs": ["doublecheck", "research-hound", "skill-vision", "agent-oracle", "hermes-optional", "documents", "builders", "agent-engineering", "blender", "threejs", "security-review", "included"],
+  "tts": "qwen3-tts",
+  "asr": "nemotron",
+  "default_model": "Qwen4-35B-A3B-UD-IQ4_XS",
+  "worker_model": "main",
+  "test_models": true
+}

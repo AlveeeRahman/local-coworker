@@ -1,6 +1,6 @@
 # What Local Coworker needs from the machine
 
-Generated from `dependencies.json` by `kit deps --markdown`; edit that file, not this one. A test fails when the installer's code calls a program that is not listed here, and CI installs exactly the required packages below into an empty container before it runs the install.
+Generated from `config/dependencies.json` by `local-coworker dependencies --markdown`; edit that file, not this one. A test fails when the installer's code calls a program that is not listed here, and CI installs exactly the required packages below into an empty container before it runs the install.
 
 ## Any install (`core`)
 
@@ -11,11 +11,11 @@ Generated from `dependencies.json` by `kit deps --markdown`; edit that file, not
 | `git` 2.25+ | git | git | yes | fetching Hermes, add-ons, skill packs and plugins at pinned commits |
 | `curl` | curl | curl | yes | Hermes's installer downloads with it |
 | `/etc/ssl/certs/ca-certificates.crt` or `/etc/pki/tls/certs/ca-bundle.crt` | ca-certificates | ca-certificates | yes | HTTPS to GitHub, Hugging Face, PyPI and npm |
-| `sha256sum` | coreutils | coreutils | yes | Hermes's installer and this kit's shell scripts check downloads with it |
-| `ldconfig` | libc-bin | glibc-common | yes | asking whether a system library is present |
+| `sha256sum` | coreutils | coreutils | yes | Hermes's installer and Local Coworker's shell scripts check downloads with it |
+| `ldconfig` or `/usr/sbin/ldconfig` | libc-bin | glibc-common | yes | asking whether a system library is present |
 | `libatomic.so.1` | libatomic1 | libatomic | yes | the Node.js runtime Hermes ships links against it |
 
-## The one-line install (get.sh) and kit update (`bootstrap`)
+## The one-line install (get.sh) and local-coworker update (`bootstrap`)
 
 | Needs | Ubuntu or Debian | Fedora | Required | Why |
 |---|---|---|---|---|
@@ -39,7 +39,7 @@ Generated from `dependencies.json` by `kit deps --markdown`; edit that file, not
 
 | Needs | Ubuntu or Debian | Fedora | Required | Why |
 |---|---|---|---|---|
-| `cargo` 1.89+ | rustup (then: rustup default stable) | rustup | yes | building DeskDive |
+| `cargo` 1.89+ | rustup (then: rustup default stable) | rustup | optional | building DeskDive; without it the installer fetches Rust for the build and removes it again |
 | `gcc` | build-essential | gcc | yes | the linker Rust uses |
 | `wmctrl` | wmctrl | wmctrl | optional | listing and raising windows; the installer tries to fetch it without root if it is missing |
 | `apt` | apt |  | optional | fetching wmctrl without root, on Debian and Ubuntu only |
@@ -72,8 +72,8 @@ Generated from `dependencies.json` by `kit deps --markdown`; edit that file, not
 | Needs | Ubuntu or Debian | Fedora | Required | Why |
 |---|---|---|---|---|
 | `llmfit` |  |  | optional | model suggestions; fetched with uv when missing |
-| `hf` |  |  | optional | noted by kit probe; the installer downloads models itself |
-| `pgrep` | procps | procps-ng | optional | kit doctor looks for a running engine |
+| `hf` |  |  | optional | noted by local-coworker hardware; the installer downloads models itself |
+| `pgrep` | procps | procps-ng | optional | local-coworker doctor looks for a running engine |
 
 ## The bubblewrap sandbox plugin (`sandbox`)
 
@@ -82,6 +82,20 @@ Generated from `dependencies.json` by `kit deps --markdown`; edit that file, not
 | `bwrap` 0.9+ | bubblewrap | bubblewrap | yes | the sandbox itself; it must also be allowed to create user namespaces |
 | `prlimit` | util-linux | util-linux | yes | memory, CPU and process limits inside the sandbox |
 | `sysctl` | procps | procps-ng | optional | explaining why a sandbox would not start |
+
+## The document reader (/read) (`reader`)
+
+| Needs | Ubuntu or Debian | Fedora | Required | Why |
+|---|---|---|---|---|
+| `pdftoppm` | poppler-utils | poppler-utils | yes | turning PDF pages into pictures for the reader |
+| `pdfinfo` | poppler-utils | poppler-utils | yes | counting the pages of a PDF |
+
+## Opening the Obsidian vault (/brain open) (`brain`)
+
+| Needs | Ubuntu or Debian | Fedora | Required | Why |
+|---|---|---|---|---|
+| `xdg-open` | xdg-utils | xdg-utils | optional | opening the vault in Obsidian, or in the file manager without it |
+| `xdg-mime` | xdg-utils | xdg-utils | optional | finding out whether Obsidian is installed |
 
 ## The document skills (used by the agent, not by the installer) (`documents`)
 

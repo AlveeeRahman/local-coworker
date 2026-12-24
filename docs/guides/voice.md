@@ -18,8 +18,8 @@ Two separate parts, both off by default and both running on the CPU, so they nev
 On a machine with less than 24 GiB of memory, the installer suggests Piper.
 
 ```bash
-kit add voice                 # Qwen3-TTS
-kit add voice --tts piper     # or another engine
+local-coworker add voice                 # Qwen3-TTS
+local-coworker add voice --tts piper     # or another engine
 ```
 
 Qwen3-TTS is installed in its own Python environment from a hash-locked file, and its weights are pinned by commit and SHA-256.
@@ -37,7 +37,7 @@ To do this during an unattended install, give `voice_clip` (the path to the reco
 ### Turn spoken replies off
 
 ```bash
-kit remove voice
+local-coworker remove voice
 ```
 
 This removes the Qwen3-TTS setting and sets Hermes's speech provider back to its default, `edge`, which is an online service. Its files stay in the install folder.
@@ -55,11 +55,11 @@ This removes the Qwen3-TTS setting and sets Hermes's speech provider back to its
 | Whisper large-v3 turbo | `whisper-large-v3-turbo` | 1.6 GB | Many, the most accurate here; wants 6 GB of free memory |
 
 ```bash
-kit add listen                          # Nemotron
-kit add listen --asr whisper-small      # or a Whisper model
+local-coworker add listen                          # Nemotron
+local-coworker add listen --asr whisper-small      # or a Whisper model
 ```
 
-Voice typing needs a microphone and PortAudio. On Ubuntu: `sudo apt install libportaudio2 alsa-utils`. The kit warns if it finds no recording tool.
+Voice typing needs a microphone and PortAudio. On Ubuntu: `sudo apt install libportaudio2 alsa-utils`. Local Coworker warns if it finds no recording tool.
 
 On the test host, Nemotron transcribed an eight-second clip in about two seconds.
 
@@ -89,4 +89,4 @@ The Nemotron transcriber can also turn spoken commands into punctuation and layo
 
 ## What was tested
 
-A sentence spoken by the kit's speech engine came back from voice typing word for word, and a recording of a person came back as punctuated text. Voice typing from a live microphone (`/voice on` in the chat) and the spoken-replies stage as the kit runs it have not been exercised.
+A sentence spoken by Local Coworker's speech engine came back from voice typing word for word, and a recording of a person came back as punctuated text. Voice typing from a live microphone (`/voice on` in the chat) and the spoken-replies stage as Local Coworker runs it have not been exercised.

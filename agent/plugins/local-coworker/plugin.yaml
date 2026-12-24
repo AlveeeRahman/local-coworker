@@ -1,0 +1,10 @@
+name: local-coworker
+version: 1.0.0
+kind: standalone
+description: "Commands of this install: /read reads a PDF or picture on the graphics card, /doctor checks the install and tests the models."
+provides_hooks:
+  - pre_llm_call
+  - pre_tool_call           # stops an update of Hermes from inside a chat, and a change to a skill the user has not seen
+  - transform_tool_result   # says so when a command put a skill somewhere that nobody saved
+capabilities:
+  - conversation.cards      # prints the result of /read and /doctor in the chat

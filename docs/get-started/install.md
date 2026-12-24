@@ -1,6 +1,6 @@
 # Install
 
-<span class="applies-to">Applies to release 1.0.3 · Linux x86_64 · run as your own user, not root</span>
+<span class="applies-to">Applies to release 1.5.0 · Linux x86_64 · run as your own user, not root</span>
 
 ## Before you start
 
@@ -50,7 +50,7 @@ cd local-coworker
 ./install.sh
 ```
 
-A kit installed this way is updated with `git pull` and then `kit refresh`, not with `kit update`.
+A copy installed this way is updated with `git pull` and then `local-coworker refresh`, not with `local-coworker update`.
 
 ## What happens next
 
@@ -59,12 +59,12 @@ A kit installed this way is updated with `git pull` and then `kit refresh`, not 
 3. **Missing software is named.** Before anything is changed, the installer checks every program the chosen parts need and lists what is missing, with the package to install.
 4. **You review the plan.** The last screen lists what will be installed: each model with its size, the engine, the context window, keys, skill packs, plugins and tools. Choose *Install*, *Change something* to go through the questions again from your answers, or *Cancel*.
 5. **It installs.** Each step prints what it does. Building the Tandem engine takes about ten minutes; downloading models takes as long as your connection needs.
-6. **It checks itself.** At the end `kit doctor` runs and reports what works.
+6. **It checks itself.** At the end `local-coworker doctor` runs and reports what works.
 
 The questions appear on a full-screen terminal screen. If that looks wrong in your terminal, use `--ui plain` for numbered prompts or `--ui dialog` for dialog boxes (needs `whiptail`).
 
 !!! note "If it stops half way"
-    Run the same command again. Every step checks what is already there and continues from it, and large downloads resume. The message names the step that stopped, and `logs/kit.log` in the install folder has every command that ran.
+    Run the same command again. Every step checks what is already there and continues from it, and large downloads resume. The message names the step that stopped, and `logs/install.log` in the install folder has every command that ran.
 
 ## Useful options
 
@@ -79,13 +79,13 @@ The questions appear on a full-screen terminal screen. If that looks wrong in yo
 | `--ui plain` | Numbered prompts instead of the full-screen interface |
 | `--assume-vram GIB` with `--dry-run` | Plan for a GPU you do not have, to see what would be chosen |
 
-All options: [`kit install`](../reference/kit-commands.md#kit-install).
+All options: [`local-coworker install`](../reference/commands.md#install).
 
 ## What is written to your machine
 
 - The install folder (`~/coworker` by default), holding the agent, the engine, the models, your notes, your keys and the settings.
-- Five commands in `~/.local/bin`: `coworker`, `hermes-coworker`, `hermes-loop`, `hermes-brain` and `kit`. A command that already belongs to another install is left alone.
-- With the one-line install, the kit itself in `~/.local/share/local-coworker`.
+- Three commands in `~/.local/bin`: `local-coworker`, `hermes-loop` and `hermes-brain`. A command that already belongs to another install is left alone.
+- With the one-line install, Local Coworker itself in `~/.local/share/local-coworker`.
 - A note of where the install is, in `~/.config/local-coworker/root`.
 - The download caches of `uv` and `npm`.
 - If `~/.local/bin` is not on your `PATH`, one line in your shell's startup file, added by Hermes's installer.

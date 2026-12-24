@@ -4,7 +4,7 @@
 
 -   :material-stethoscope: **[Troubleshooting](../troubleshooting.md)**
 
-    Organised by the message you see. Start with `kit doctor`.
+    Organised by the message you see. Start with `local-coworker doctor`.
 
 -   :material-frequently-asked-questions: **[Questions and answers](faq.md)**
 
@@ -16,5 +16,5 @@
 
 </div>
 
-!!! tip "First, run `kit doctor`"
-    It checks the install piece by piece and prints the command that fixes each problem it finds. `kit doctor --live` also loads the default model and asks it to answer.
+!!! tip "First, run `local-coworker doctor`"
+    It checks the install piece by piece and prints the command that fixes each problem it finds. `local-coworker doctor --live` also loads the default model and asks it to answer.

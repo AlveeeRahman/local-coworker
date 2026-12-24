@@ -20,7 +20,7 @@ import termios
 import time
 from pathlib import Path
 
-KIT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 # With the keypad on, xterm sends application-mode arrows (ESC O B), which is what terminfo lists.
 DOWN, UP, ENTER, SPACE = "\x1bOB", "\x1bOA", "\r", " "
 
@@ -30,8 +30,8 @@ def run(keys, extra, rows=40, cols=120, timeout=90):
     if pid == 0:
         os.environ["TERM"] = "xterm-256color"
         # Planned for fixed hardware, so the run chooses the same things on any machine, a CI runner included.
-        os.execv(str(KIT / "install.sh"), [str(KIT / "install.sh"), "--ui", "tui", "--dry-run",
-                                           "--assume-vram", "20", "--assume-ram", "60", *extra])
+        os.execv(str(PROJECT_ROOT / "install.sh"), [str(PROJECT_ROOT / "install.sh"), "--ui", "tui", "--dry-run",
+                                                    "--assume-vram", "20", "--assume-ram", "60", *extra])
     fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
     output, pending, last_key, start = b"", list(keys), time.time() + 0.5, time.time()
     while time.time() - start < timeout:
@@ -80,20 +80,20 @@ def main() -> int:
     check("defaults: context window is automatic", "Context window   automatic" in text)
     check("defaults: tools chosen", "Tools            memory, addons, skills, browser" in text)
     check("defaults: every skill pack chosen",
-          "Skill packs      doublecheck, research-hound, skill-vision, agent-oracle, pm-ba" in text)
+          "Skill packs      doublecheck, research-hound, skill-vision, agent-oracle, hermes-optional" in text)
     check("defaults: plans the recommended models",
           "Qwen4 35B-A3B" in text and re.search(r"\[\d+/\d+\] models", text) is not None)
     check("defaults: nothing written", not any(Path(root).iterdir()) if Path(root).exists() else True)
 
     # 2. Turn on spoken replies and voice typing, pick Whisper, change mind once at the review.
     # --root is given, so the folder is not asked about.
-    keys = [ENTER] * 8                                         # machine, brain, engine, models, more?, vision, window, keys?
-    keys += [DOWN] * 6 + [SPACE, DOWN, SPACE, ENTER]          # tools: voice and listen on
+    keys = [ENTER] * 11                                        # machine, brain, engine, models ... to the keys question
+    keys += [DOWN] * 8 + [SPACE, DOWN, SPACE, ENTER]          # tools: voice and listen on
     keys += [ENTER]                                            # skill packs: all of them
     keys += [ENTER]                                            # speech engine: default
     keys += [DOWN, ENTER]                                      # recogniser: second in the list
     keys += [DOWN, ENTER]                                      # review: change something
-    keys += [ENTER] * 12                                       # second pass keeps every answer
+    keys += [ENTER] * 16                                       # second pass keeps every answer
     keys += [ENTER]                                            # review: install
     code, text = run(keys, ["--root", root])
     check("voice: exit 0", code == 0, str(code))

@@ -36,15 +36,23 @@ A web page, a document or a repository can contain text written to steer the mod
 
 ### Desktop control
 
-While it is on, a model that reads your screen acts on your desktop. Moving the mouse or pressing a key pauses it, **Stop** or **Escape** twice ends it, and destructive actions wait for a click on **Confirm** that the model cannot make. It is off unless you choose it.
+While it is on, a model that reads your screen acts on your desktop. Moving the mouse or pressing a key pauses it, **Stop** or **Escape** twice ends it, and destructive actions wait for a click on **Confirm** that the model cannot make. It is part of an install on a machine with a screen: leave it out at the installer's *Tools* question, or take it out with `local-coworker remove desktop`.
 
 ## Skills and plugins
 
-Skills are instructions the agent reads, and some bring scripts it may run. Plugins are code that runs inside the agent on every turn. Every pack and plugin is pinned, so what you get is what was reviewed, but a pin is not an endorsement of every line. Leave out what you do not want at the install, or remove it with `kit remove skills` and `kit remove plugins`.
+Skills are instructions the agent reads, and some bring scripts it may run. Plugins are code that runs inside the agent on every turn. Every pack and plugin is pinned, so what you get is what was reviewed, but a pin is not an endorsement of every line. Leave out what you do not want at the install, or remove it with `local-coworker remove skills` and `local-coworker remove plugins`.
+
+**A skill is used only when it was installed by Local Coworker or saved by you.** A new one is written with `skill-creator` and shown to you with the text of every file. The program, not the model, then asks whether to save it, and only your `Y` does: see [Your own skills](../guides/skills.md#your-own-skills). A change to a skill goes the same way, whether the agent makes it or you do in the web dashboard. A command in the terminal can still put files into the skills folder, but the agent does not list or load what nobody saved, a skill changed that way drops out of use until you look at it, and one you deleted stays out when something copies it back. The same holds for scripts and scheduled jobs that the agent starts. Commands that write to a skills folder, or that type `/skills save` into a chat window, are also stopped before they run, where that can be seen from the command.
+
+What still gets through:
+
+- **A program that sets out to beat the rule.** The agent runs as you. A program under your account can write `skill-register.json`, turn the setting off for the next start, change Hermes itself, or pretend to be the chat window in which you type `Y`. A window that the agent opens for itself cannot save, but one that it opens on a chat you had before can. Only a separate user account or a virtual machine closes that.
+- **Data files inside a skill** (JSON, CSV, office files, pictures, archives, logs, `.env`) and its work folders (`output/`, `cache/`, `__pycache__/`, `node_modules/`, `venv/`). They are not watched, because skills keep results there. A skill that takes its instructions from such a file, or runs a program that lies in such a folder, can be changed through it.
+- **Text the agent merely reads.** Any file, web page or document can carry instructions. That is a different risk, and this rule does not touch it.
 
 ## Models
 
-Models you add by link are not tested: the kit checks the file and the fit, not what the model was trained to do. Two catalogue entries are labelled by their publisher as uncensored; they are never selected by default.
+Models you add by link are not tested: Local Coworker checks the file and the fit, not what the model was trained to do. Two catalogue entries are labelled by their publisher as uncensored; they are never selected by default.
 
 ## Known limits
 

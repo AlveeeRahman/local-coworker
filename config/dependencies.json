@@ -1,0 +1,346 @@
+{
+  "about": "Everything outside this repository that Local Coworker needs from the machine, by component. This is the claimed-dependency list: a test fails when the code calls a program that is not declared here, the installer checks it before it starts, and CI installs exactly these packages into an otherwise empty container and then runs the install. `apt` is the Debian/Ubuntu package; `dnf` the Fedora one. `provided_by: hermes` means Hermes's own installer brings it, so the machine does not have to.",
+  "components": {
+    "core": {
+      "what": "Any install",
+      "needs": [
+        {
+          "command": "bash",
+          "apt": "bash",
+          "dnf": "bash",
+          "why": "the launchers and install.sh"
+        },
+        {
+          "command": "python3",
+          "min": "3.9",
+          "apt": "python3",
+          "dnf": "python3",
+          "why": "the installer itself; standard library only, including curses and sqlite3"
+        },
+        {
+          "command": "git",
+          "min": "2.25",
+          "apt": "git",
+          "dnf": "git",
+          "why": "fetching Hermes, add-ons, skill packs and plugins at pinned commits"
+        },
+        {
+          "command": "curl",
+          "apt": "curl",
+          "dnf": "curl",
+          "why": "Hermes's installer downloads with it"
+        },
+        {
+          "file": "/etc/ssl/certs/ca-certificates.crt",
+          "alternatives": [
+            "/etc/pki/tls/certs/ca-bundle.crt"
+          ],
+          "apt": "ca-certificates",
+          "dnf": "ca-certificates",
+          "why": "HTTPS to GitHub, Hugging Face, PyPI and npm"
+        },
+        {
+          "command": "sha256sum",
+          "apt": "coreutils",
+          "dnf": "coreutils",
+          "why": "Hermes's installer and Local Coworker's shell scripts check downloads with it"
+        },
+        {
+          "command": "ldconfig",
+          "alternatives": ["/usr/sbin/ldconfig"],
+          "apt": "libc-bin",
+          "dnf": "glibc-common",
+          "why": "asking whether a system library is present"
+        },
+        {
+          "library": "libatomic.so.1",
+          "apt": "libatomic1",
+          "dnf": "libatomic",
+          "why": "the Node.js runtime Hermes ships links against it"
+        }
+      ]
+    },
+    "bootstrap": {
+      "what": "The one-line install (get.sh) and local-coworker update",
+      "needs": [
+        {
+          "command": "curl",
+          "apt": "curl",
+          "dnf": "curl",
+          "why": "downloading the release"
+        },
+        {
+          "command": "tar",
+          "apt": "tar",
+          "dnf": "tar",
+          "why": "unpacking it"
+        },
+        {
+          "command": "sha256sum",
+          "apt": "coreutils",
+          "dnf": "coreutils",
+          "why": "checking it"
+        },
+        {
+          "command": "gh",
+          "apt": "gh",
+          "dnf": "gh",
+          "optional": true,
+          "why": "verifying the release's build provenance"
+        }
+      ]
+    },
+    "engine": {
+      "what": "Building the Tandem engine (needs an NVIDIA GPU)",
+      "needs": [
+        {
+          "command": "nvidia-smi",
+          "apt": "nvidia-utils (comes with the NVIDIA driver)",
+          "dnf": "xorg-x11-drv-nvidia-cuda",
+          "why": "finding the GPU and its memory"
+        },
+        {
+          "command": "nvcc",
+          "apt": "nvidia-cuda-toolkit",
+          "dnf": "cuda-toolkit",
+          "why": "the CUDA compiler"
+        },
+        {
+          "command": "cmake",
+          "min": "3.14",
+          "apt": "cmake",
+          "dnf": "cmake",
+          "why": "configuring the build"
+        },
+        {
+          "command": "gcc",
+          "apt": "build-essential",
+          "dnf": "gcc",
+          "why": "C compiler"
+        },
+        {
+          "command": "g++",
+          "apt": "build-essential",
+          "dnf": "gcc-c++",
+          "why": "C++ compiler"
+        },
+        {
+          "command": "make",
+          "apt": "build-essential",
+          "dnf": "make",
+          "why": "running the build"
+        }
+      ]
+    },
+    "desktop": {
+      "what": "Desktop control (DeskDive is built from source)",
+      "needs": [
+        {
+          "command": "cargo",
+          "min": "1.89",
+          "apt": "rustup (then: rustup default stable)",
+          "dnf": "rustup",
+          "why": "building DeskDive; without it the installer fetches Rust for the build and removes it again",
+          "optional": true
+        },
+        {
+          "command": "gcc",
+          "apt": "build-essential",
+          "dnf": "gcc",
+          "why": "the linker Rust uses"
+        },
+        {
+          "command": "wmctrl",
+          "apt": "wmctrl",
+          "dnf": "wmctrl",
+          "optional": true,
+          "why": "listing and raising windows; the installer tries to fetch it without root if it is missing"
+        },
+        {
+          "command": "apt",
+          "apt": "apt",
+          "optional": true,
+          "why": "fetching wmctrl without root, on Debian and Ubuntu only"
+        },
+        {
+          "command": "dpkg",
+          "apt": "dpkg",
+          "optional": true,
+          "why": "unpacking the fetched wmctrl package into the install folder"
+        }
+      ]
+    },
+    "listen": {
+      "what": "Voice typing",
+      "needs": [
+        {
+          "library": "libportaudio.so.2",
+          "apt": "libportaudio2",
+          "dnf": "portaudio",
+          "optional": true,
+          "why": "recording from a microphone"
+        },
+        {
+          "command": "arecord",
+          "alternatives": [
+            "parecord",
+            "pw-record"
+          ],
+          "apt": "alsa-utils",
+          "dnf": "alsa-utils",
+          "optional": true,
+          "why": "a recording tool for live dictation"
+        }
+      ]
+    },
+    "interface": {
+      "what": "Ways of asking questions",
+      "needs": [
+        {
+          "command": "whiptail",
+          "apt": "whiptail",
+          "dnf": "newt",
+          "optional": true,
+          "why": "the --ui dialog boxes; the full-screen and plain interfaces need nothing"
+        }
+      ]
+    },
+    "provided": {
+      "what": "Programs the installer uses that Hermes's own installer brings (nothing to install)",
+      "needs": [
+        {
+          "command": "uv",
+          "alternatives": [
+            "uvx"
+          ],
+          "provided_by": "hermes",
+          "why": "hash-locked Python environments for speech and voice typing; llmfit"
+        },
+        {
+          "command": "npm",
+          "provided_by": "hermes",
+          "why": "the browser tool, from a lock file"
+        },
+        {
+          "command": "node",
+          "provided_by": "hermes",
+          "why": "runs the browser tool"
+        },
+        {
+          "command": "ffmpeg",
+          "provided_by": "hermes",
+          "why": "decoding audio for voice typing"
+        }
+      ]
+    },
+    "optional-tools": {
+      "what": "Used only if present",
+      "needs": [
+        {
+          "command": "llmfit",
+          "optional": true,
+          "why": "model suggestions; fetched with uv when missing"
+        },
+        {
+          "command": "hf",
+          "optional": true,
+          "why": "noted by local-coworker hardware; the installer downloads models itself"
+        },
+        {
+          "command": "pgrep",
+          "apt": "procps",
+          "dnf": "procps-ng",
+          "optional": true,
+          "why": "local-coworker doctor looks for a running engine"
+        }
+      ]
+    },
+    "sandbox": {
+      "what": "The bubblewrap sandbox plugin",
+      "needs": [
+        {
+          "command": "bwrap",
+          "min": "0.9",
+          "apt": "bubblewrap",
+          "dnf": "bubblewrap",
+          "why": "the sandbox itself; it must also be allowed to create user namespaces"
+        },
+        {
+          "command": "prlimit",
+          "apt": "util-linux",
+          "dnf": "util-linux",
+          "why": "memory, CPU and process limits inside the sandbox"
+        },
+        {
+          "command": "sysctl",
+          "apt": "procps",
+          "dnf": "procps-ng",
+          "optional": true,
+          "why": "explaining why a sandbox would not start"
+        }
+      ]
+    },
+    "reader": {
+      "what": "The document reader (/read)",
+      "needs": [
+        {
+          "command": "pdftoppm",
+          "apt": "poppler-utils",
+          "dnf": "poppler-utils",
+          "why": "turning PDF pages into pictures for the reader"
+        },
+        {
+          "command": "pdfinfo",
+          "apt": "poppler-utils",
+          "dnf": "poppler-utils",
+          "why": "counting the pages of a PDF"
+        }
+      ]
+    },
+    "brain": {
+      "what": "Opening the Obsidian vault (/brain open)",
+      "needs": [
+        {
+          "command": "xdg-open",
+          "apt": "xdg-utils",
+          "dnf": "xdg-utils",
+          "optional": true,
+          "why": "opening the vault in Obsidian, or in the file manager without it"
+        },
+        {
+          "command": "xdg-mime",
+          "apt": "xdg-utils",
+          "dnf": "xdg-utils",
+          "optional": true,
+          "why": "finding out whether Obsidian is installed"
+        }
+      ]
+    },
+    "documents": {
+      "what": "The document skills (used by the agent, not by the installer)",
+      "needs": [
+        {
+          "command": "soffice",
+          "apt": "libreoffice",
+          "dnf": "libreoffice",
+          "optional": true,
+          "why": "converting and recalculating Office files"
+        },
+        {
+          "command": "pandoc",
+          "apt": "pandoc",
+          "dnf": "pandoc",
+          "optional": true,
+          "why": "reading and converting Word documents"
+        },
+        {
+          "command": "pdftoppm",
+          "apt": "poppler-utils",
+          "dnf": "poppler-utils",
+          "optional": true,
+          "why": "turning PDF pages into images"
+        }
+      ]
+    }
+  }
+}

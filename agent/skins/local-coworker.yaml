@@ -1,0 +1,16 @@
+# The chat's name and banner. Colours and everything not named here are Hermes's own.
+# Another look: /skin in the chat.
+name: local-coworker
+description: Local Coworker, on Hermes Agent
+branding:
+  agent_name: Local Coworker on Hermes Agent    # the version number shown after it is Hermes's
+  welcome: "Welcome to Local Coworker. Type a message, or / for the commands."
+  goodbye: "Goodbye."
+  response_label: " Local Coworker "
+banner_logo: |
+  [bold #FFD700]██╗      ██████╗  ██████╗ █████╗ ██╗         ██████╗ ██████╗ ██╗    ██╗ ██████╗ ██████╗ ██╗  ██╗███████╗██████╗[/]
+  [bold #FFD700]██║     ██╔═══██╗██╔════╝██╔══██╗██║        ██╔════╝██╔═══██╗██║    ██║██╔═══██╗██╔══██╗██║ ██╔╝██╔════╝██╔══██╗[/]
+  [#FFBF00]██║     ██║   ██║██║     ███████║██║        ██║     ██║   ██║██║ █╗ ██║██║   ██║██████╔╝█████╔╝ █████╗  ██████╔╝[/]
+  [#FFBF00]██║     ██║   ██║██║     ██╔══██║██║        ██║     ██║   ██║██║███╗██║██║   ██║██╔══██╗██╔═██╗ ██╔══╝  ██╔══██╗[/]
+  [#CD7F32]███████╗╚██████╔╝╚██████╗██║  ██║███████╗   ╚██████╗╚██████╔╝╚███╔███╔╝╚██████╔╝██║  ██║██║  ██╗███████╗██║  ██║[/]
+  [#CD7F32]╚══════╝ ╚═════╝  ╚═════╝╚═╝  ╚═╝╚══════╝    ╚═════╝ ╚═════╝  ╚══╝╚══╝  ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝[/]

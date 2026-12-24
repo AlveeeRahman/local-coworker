@@ -38,7 +38,7 @@ jobs:
       - name: Reference pages match the code
         run: python3 -I scripts/docs-reference.py --check
       - name: Install the site builder (hash-locked)
-        run: python3 -m pip install --require-hashes --no-deps -r locks/docs/requirements.txt
+        run: python3 -m pip install --require-hashes --no-deps -r requirements/docs/requirements.txt
       - name: Fetch the pinned Mermaid copy (hash-locked)
         run: python3 -I docs-site/package.py vendor
       - name: Build

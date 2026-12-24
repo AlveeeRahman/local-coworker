@@ -24,6 +24,10 @@ How to do things once local-coworker is installed. Each guide covers one part, w
 
     Spoken replies, voice typing, a voice of your own, and fixing misheard words.
 
+-   :material-bird: **[Raven](raven.md)**
+
+    A second chat in front of Hermes, and what to know before you use it.
+
 -   :material-notebook-outline: **[Project memory](project-memory.md)**
 
     Per-project notes the agent recalls and saves.
@@ -46,7 +50,7 @@ How to do things once local-coworker is installed. Each guide covers one part, w
 
 -   :material-speedometer: **[Checking and measuring](checks.md)**
 
-    `kit doctor`, the speed scripts, the vision check, and calling tools without a model.
+    `local-coworker doctor`, the speed scripts, the vision check, and calling tools without a model.
 
 -   :material-script-text-outline: **[Installing without questions](unattended.md)**
 
@@ -54,6 +58,6 @@ How to do things once local-coworker is installed. Each guide covers one part, w
 
 -   :material-update: **[Updating and removing](../lifecycle.md)**
 
-    `kit update`, `kit refresh`, going back a version, and `kit uninstall`.
+    `local-coworker update`, `local-coworker refresh`, going back a version, and `local-coworker uninstall`.
 
 </div>

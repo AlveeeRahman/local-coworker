@@ -5,26 +5,26 @@ Ways to check that an install works and to measure how fast it is. The first two
 ## Check the install
 
 ```bash
-kit doctor          # every piece, with the command that fixes each problem
-kit doctor --live   # also loads the default model and asks it to answer
-kit probe           # what the kit sees on this machine: GPU, memory, disk, display, tools, browsers
-kit probe --json    # the same, as JSON
-kit deps            # the programs the kit needs, and which are missing
-kit list            # what the kit installed, and which model has which role
+local-coworker doctor          # every piece, with the command that fixes each problem
+local-coworker doctor --live   # also loads the default model and asks it to answer
+local-coworker hardware           # what Local Coworker sees on this machine: GPU, memory, disk, display, tools, browsers
+local-coworker hardware --json    # the same, as JSON
+local-coworker dependencies            # the programs Local Coworker needs, and which are missing
+local-coworker list            # what Local Coworker installed, and which model has which role
 ```
 
-What `kit doctor` checks, in order:
+What `local-coworker doctor` checks, in order:
 
 | Area | Checks |
 |---|---|
-| Agent | Hermes is installed, on the pinned commit, with the patch applied; `config.yaml` can be read |
+| Agent | Hermes is installed, on the pinned commit, with both patches applied; `config.yaml` can be read |
 | Engine | The Tandem binary exists and is inside the install folder; the running model server is that engine; the launch profiles match its build |
 | Models | Every model file is present; each model has a launch profile, and which are still estimates; each image projector is present; a default model is set |
 | Memory | Project memory answers |
 | Browser and desktop | The Playwright and DeskDive tools answer; `wmctrl` is present; the session is X11; a model that reads images is installed |
 | Skills and plugins | The skill packs are installed; the extra plugins are installed and enabled; no two skills share a name |
 | Voice | The speech engine is installed and has a voice clip; voice typing is installed and enabled |
-| Your setup | `.env` is readable only by you; `coworker` is on your `PATH` and finds its install by its own location |
+| Your setup | `.env` is readable only by you; `local-coworker` is on your `PATH` |
 | With `--live` | The default model loads and answers |
 
 ## Measure speed
@@ -60,6 +60,10 @@ kill %1
 !!! warning "Use a throwaway display"
     The desktop scripts drive whatever display they are given. Run them on a virtual display such as `Xvfb`, never on the desktop you are using.
 
+## What Hermes finds in an install
+
+`hermes-check.py` asks Hermes itself: does it start, which settings, plugins, skills, commands, models and chats does it see, and is its update lock in place. It changes nothing and prints one line of JSON. Updates run it before and after ([how](../about/hermes-updates.md#what-local-coworker-update-does)), and `local-coworker doctor` uses it for the row *every skill and plugin command can be typed*.
+
 ## Check that a model reads images
 
 ```bash
@@ -94,4 +98,4 @@ hermes-loop TASK.md npm test
 
 ## Measure a launch profile for your hardware
 
-On hardware the kit has not seen, large models start with estimated settings. [Contributing](../about/contributing.md#contributing-a-launch-profile) describes how to measure a window that works and send it back, so the next person with the same GPU gets measured settings.
+On hardware Local Coworker has not seen, large models start with estimated settings. [Contributing](../about/contributing.md#contributing-a-launch-profile) describes how to measure a window that works and send it back, so the next person with the same GPU gets measured settings.

@@ -27,4 +27,4 @@ From nothing to a working local agent. Read the pages in order the first time.
 </div>
 
 !!! tip "In a hurry"
-    Run the one-line install and press Enter at every question. On hardware that can run one of the tested models, that gives a working install. You can add and remove anything later with `kit add` and `kit remove`.
+    Run the one-line install and press Enter at every question. On hardware that can run one of the tested models, that gives a working install. You can add and remove anything later with `local-coworker add` and `local-coworker remove`.

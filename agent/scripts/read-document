@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Read a PDF or a picture with GLM-OCR on the graphics card and write Markdown.
+
+  read-document report.pdf                    every page
+  read-document report.pdf --pages 3-7,12     some pages
+  read-document scan.png --as table           text (default), table or formula
+
+Prints the path of the Markdown file. Nothing leaves this machine. The chat model is put away while
+the pages are read and comes back with the next message. If it is answering at that moment, or the
+card is full, the pages are read on the processor instead, which is slower.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from local_engine import EngineError, Router, Server, free_vram_mib, install_home  # noqa: E402
+
+MODEL, PROJECTOR = "GLM-OCR-Q8_0.gguf", "mmproj-GLM-OCR-Q8_0.gguf"
+PROMPTS = {"text": "Text Recognition:", "table": "Table Recognition:", "formula": "Formula Recognition:"}
+PICTURES = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg"}
+WINDOW, ANSWER = 16384, 8192
+NEEDS_MIB = 3500
+DPI = 150
+
+
+def wanted_pages(text: str | None, count: int) -> list[int]:
+    if not text:
+        return list(range(1, count + 1))
+    pages: list[int] = []
+    for part in text.replace(" ", "").split(","):
+        found = re.fullmatch(r"(\d+)(?:-(\d*))?", part)
+        if not found:
+            raise EngineError(f"'{part}' is not a page or a range of pages, such as 3 or 3-7")
+        first = int(found.group(1))
+        last = first if found.group(2) is None else int(found.group(2) or count)
+        pages += range(first, min(last, count) + 1)
+    pages = [page for page in dict.fromkeys(pages) if 1 <= page <= count]
+    if not pages:
+        raise EngineError(f"the document has {count} page(s); none of them is in '{text}'")
+    return pages
+
+
+def page_count(pdf: Path) -> int:
+    done = subprocess.run(["pdfinfo", str(pdf)], capture_output=True, text=True, timeout=60)
+    found = re.search(r"^Pages:\s+(\d+)", done.stdout, re.M)
+    if done.returncode or not found:
+        locked = "password" in done.stderr.lower()
+        raise EngineError("the PDF is locked with a password" if locked else "this is not a PDF that can be opened")
+    return int(found.group(1))
+
+
+def picture_of(pdf: Path, page: int, folder: Path) -> Path:
+    target = folder / f"page-{page}"
+    done = subprocess.run(["pdftoppm", "-png", "-r", str(DPI), "-f", str(page), "-l", str(page), "-singlefile",
+                           str(pdf), str(target)], capture_output=True, text=True, timeout=120)
+    if done.returncode:
+        raise EngineError(f"page {page} could not be drawn: {done.stderr.strip()[-200:]}")
+    return target.with_suffix(".png")
+
+
+def read_picture(server: Server, picture: Path, kind: str) -> tuple[str, bool]:
+    """The text of one picture, and whether it was cut off."""
+    data = base64.b64encode(picture.read_bytes()).decode()
+    mime = PICTURES[picture.suffix.lower()]
+    reply = server.chat({"messages": [{"role": "user", "content": [
+        {"type": "image_url", "image_url": {"url": f"data:image/{mime};base64,{data}"}},
+        {"type": "text", "text": PROMPTS[kind]}]}], "max_tokens": ANSWER, "temperature": 0})
+    choice = reply["choices"][0]
+    text = (choice["message"].get("content") or "").strip()
+    fenced = re.fullmatch(r"```(?:markdown|html)?\n(.*?)\n?```", text, re.S)
+    return (fenced.group(1) if fenced else text), choice.get("finish_reason") == "length"
+
+
+def engine_binary(home: Path, router: Router) -> str:
+    """The engine this install uses."""
+    if router.engine and Path(router.engine).is_file():
+        return router.engine
+    try:
+        state = json.loads((home / "install-state.json").read_text(encoding="utf-8"))
+        binary = ((state.get("components") or {}).get("engine") or {}).get("binary") or ""
+    except (OSError, ValueError):
+        binary = ""
+    if binary and Path(binary).is_file():
+        return binary
+    raise EngineError("no model engine was found. Start the background process first: local-coworker gateway start")
+
+
+def read(document: Path, *, home: Path, pages: str | None = None, kind: str = "text", out: Path | None = None,
+         progress=lambda text: None) -> dict:
+    """Read a document. Returns ``{"path", "pages", "cut", "where"}``."""
+    document = document.expanduser().resolve()
+    if not document.is_file():
+        raise EngineError(f"there is no file {document}")
+    suffix = document.suffix.lower()
+    if suffix != ".pdf" and suffix not in PICTURES:
+        raise EngineError("only PDF, PNG and JPEG files can be read")
+    if suffix == ".pdf" and not (shutil.which("pdftoppm") and shutil.which("pdfinfo")):
+        raise EngineError("reading a PDF needs poppler: sudo apt install poppler-utils")
+    folder = home / "models" / "documents"
+    model, projector = folder / MODEL, folder / PROJECTOR
+    if not model.is_file() or not projector.is_file():
+        raise EngineError("the document reader is not installed. Run: local-coworker add reader")
+    numbers = wanted_pages(pages, page_count(document)) if suffix == ".pdf" else [1]
+    router = Router(home)
+    engine = engine_binary(home, router)
+    free = free_vram_mib()
+    if free is not None and free < NEEDS_MIB and not router.busy():
+        if router.put_away():
+            progress("The chat model makes room and comes back with your next message.")
+        free = free_vram_mib()
+    on_card = free is not None and free >= NEEDS_MIB
+    args = ["--model", str(model), "--mmproj", str(projector), "--ctx-size", str(WINDOW), "--parallel", "1",
+            "--n-gpu-layers", "99" if on_card else "0", "--jinja", "--cache-ram", "0"]
+    if not on_card:
+        args.append("--no-mmproj-offload")
+    name = re.sub(r"[^\w.-]+", "-", document.stem)[:80]
+    target = out or home / "workspace" / "documents" / f"{name}.md"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    parts, cut = [], []
+    with tempfile.TemporaryDirectory(prefix="read-document-") as tmp, Server(engine, args) as server:
+        for done, number in enumerate(numbers, 1):
+            picture = picture_of(document, number, Path(tmp)) if suffix == ".pdf" else document
+            text, short = read_picture(server, picture, kind)
+            if short:
+                cut.append(number)
+            parts.append(f"<!-- page {number} -->\n\n{text}" if suffix == ".pdf" else text)
+            # Kept after every page: a long document that is stopped half way keeps what was read.
+            target.write_text(f"# {document.name}\n\n" + "\n\n".join(parts) + "\n", encoding="utf-8")
+            progress(f"Reading {document.name}: page {done} of {len(numbers)}")
+    return {"path": str(target), "pages": numbers, "cut": cut, "where": "graphics card" if on_card else "processor"}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("document", type=Path)
+    parser.add_argument("--pages", help="for example 3-7,12")
+    parser.add_argument("--as", dest="kind", choices=sorted(PROMPTS), default="text")
+    parser.add_argument("--out", type=Path, help="Markdown file to write")
+    parser.add_argument("--json", action="store_true", help="print progress and the result as JSON lines")
+    args = parser.parse_args()
+
+    def progress(text: str) -> None:
+        print(json.dumps({"progress": text}) if args.json else text, file=sys.stdout if args.json else sys.stderr,
+              flush=True)
+
+    try:
+        result = read(args.document, home=install_home(), pages=args.pages, kind=args.kind, out=args.out,
+                      progress=progress)
+    except (EngineError, subprocess.TimeoutExpired) as error:
+        print(json.dumps({"error": str(error)}) if args.json else f"read-document: {error}",
+              file=sys.stdout if args.json else sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result))
+    else:
+        if result["cut"]:
+            print(f"cut off, too much text for one page: {result['cut']}", file=sys.stderr)
+        print(result["path"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

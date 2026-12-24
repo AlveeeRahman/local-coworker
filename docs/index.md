@@ -26,7 +26,7 @@ An easy, plug-and-play local Hermes Agent. One command installs [Hermes Agent](h
 curl -fsSL https://github.com/AlveeeRahman/local-coworker/releases/latest/download/get.sh | bash
 ```
 
-These pages describe release **1.0.3** for **Linux on x86_64**. macOS and Windows are not supported yet.
+These pages describe release **1.5.0** for **Linux on x86_64**. macOS and Windows are not supported yet.
 
 ## Start here
 
@@ -60,7 +60,7 @@ These pages describe release **1.0.3** for **Linux on x86_64**. macOS and Window
 
     ---
 
-    Every `kit` command and option, chat commands, the answers file, environment variables, files and folders.
+    Every command and option, chat commands, the answers file, environment variables, files and folders.
 
     [Look it up](reference/index.md)
 

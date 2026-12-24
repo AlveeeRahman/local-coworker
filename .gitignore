@@ -1,6 +1,6 @@
 __pycache__/
 *.pyc
-*.kit-tmp
+*.tmp-download
 .env
 site/
 .venv-docs/

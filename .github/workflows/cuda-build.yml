@@ -1,7 +1,7 @@
 name: cuda-build
 
 # Builds the Tandem engine in NVIDIA's own CUDA development containers, one per
-# CUDA version, with nothing installed but what dependencies.json declares.
+# CUDA version, with nothing installed but what config/dependencies.json declares.
 #
 # A hosted runner has no GPU, so this proves the part that can be proved without
 # one: for each toolkit the pinned source is fetched, the patches apply, CMake
@@ -16,6 +16,7 @@ on:
     branches: [main]
     paths:
       - "patches/tandem.cpp/**"
+      - "config/versions.json"
       - "scripts/cuda-build-check.sh"
       - ".github/workflows/cuda-build.yml"
   schedule:
@@ -65,6 +66,6 @@ jobs:
         env:
           IMAGE: nvidia/cuda@${{ matrix.digest }}
         run: |
-          # The CUDA toolkit comes from the image; everything else is what the kit declares.
-          packages="$(./kit.sh deps --apt core) cmake build-essential"
+          # The CUDA toolkit comes from the image; everything else is what Local Coworker declares.
+          packages="$(bin/local-coworker dependencies --apt core) cmake build-essential"
           docker run --rm -v "$PWD":/src:ro "$IMAGE" bash /src/scripts/cuda-build-check.sh 89 $packages

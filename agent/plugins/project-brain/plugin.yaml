@@ -1,0 +1,7 @@
+name: project-brain
+version: 2.0.0
+kind: standalone
+description: Project notes in a local Obsidian vault. Recalls them, saves every chat by itself after one long or two short requests and before each compaction, and answers /brain.
+provides_hooks:
+  - pre_llm_call
+  - post_llm_call

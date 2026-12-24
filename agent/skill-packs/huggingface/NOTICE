@@ -1,0 +1,14 @@
+This skill was put together from nine skills of https://github.com/huggingface/skills
+(Apache License 2.0, see LICENSE): hf-mem, huggingface-best, huggingface-gradio,
+huggingface-llm-trainer, huggingface-local-models, train-sentence-transformers, trl-training,
+transformers-js and huggingface-vision-trainer.
+
+The files are as of commit cfcd0a810052 of that repository; three of the nine skills have been removed from it since.
+
+Changed for Hermes and for training on the user's own machine: SKILL.md has a section "Running on Hermes"; the four
+training guides start a run locally and ask before anything that costs money or uploads; the training scripts keep the
+model on the machine unless told to upload it, and then to a private repository; convert_to_gguf.py does nothing until
+it is told what to convert.
+
+Changed: the nine were joined into one skill with a page that routes to them, and the paths between
+their files were adjusted.

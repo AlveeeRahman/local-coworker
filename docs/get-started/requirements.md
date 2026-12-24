@@ -1,6 +1,6 @@
 # System requirements
 
-<span class="applies-to">Applies to release 1.0.3</span>
+<span class="applies-to">Applies to release 1.5.0</span>
 
 ## Operating system
 
@@ -25,7 +25,7 @@ What you need depends on whether the models run on your machine.
     | Disk | The models you choose, plus room for the agent, the engine and the tools. The tested models are 6.5 to 31 GiB each, and one is 113 GiB | (not recorded) |
     | CPU | Any recent x86_64. Spoken replies and voice typing run on it | Ryzen 9 9950X |
 
-    The installer checks free disk space and greys out a model that will not fit. `kit models catalog` shows the verdict for each tested model on your machine, and the [model catalogue](../reference/model-catalog.md) lists their sizes.
+    The installer checks free disk space and greys out a model that will not fit. `local-coworker models catalog` shows the verdict for each tested model on your machine, and the [model catalogue](../reference/model-catalog.md) lists their sizes.
 
 === "Cloud models only"
 
@@ -46,7 +46,7 @@ Four things are needed for any install. The installer checks for everything else
 |---|---|
 | Any install | `python3` (3.9 or newer), `git` (2.25 or newer), `curl`, `ca-certificates`, `libatomic1` |
 | The Tandem engine | the NVIDIA driver, `nvidia-cuda-toolkit` (for `nvcc`), `cmake`, `build-essential` |
-| Desktop control | Rust 1.89 or newer (`rustup`, then `rustup default stable`); `wmctrl` is fetched without root if missing |
+| Screen control (DeskDive) | `build-essential` (for `gcc`). Rust and `wmctrl` are used when they are there; if not, the installer fetches them without root |
 | Voice typing | `libportaudio2`, `alsa-utils` |
 | The `--ui dialog` boxes | `whiptail` |
 
@@ -59,15 +59,15 @@ sudo apt install python3 git curl ca-certificates libatomic1
 The full list, with Fedora package names and why each is needed, is [What the machine needs](../dependencies.md). To check your machine against it, before or after installing:
 
 ```bash
-kit deps                      # if the kit is installed
-./kit.sh deps                 # from a copy of the repository
+local-coworker dependencies                      # if Local Coworker is installed
+bin/local-coworker dependencies                 # from a copy of the repository
 ```
 
 To print the package names to install for a part, for example before a desktop-control install on Ubuntu or Fedora:
 
 ```bash
-./kit.sh deps --apt core engine desktop     # Ubuntu or Debian package names
-./kit.sh deps --dnf core engine desktop     # Fedora package names
+bin/local-coworker dependencies --apt core engine desktop     # Ubuntu or Debian package names
+bin/local-coworker dependencies --dnf core engine desktop     # Fedora package names
 ```
 
 The parts are `core`, `bootstrap`, `engine`, `desktop`, `listen`, `interface`, `sandbox` and `documents`.
@@ -77,7 +77,7 @@ The parts are `core`, `bootstrap`, `engine`, `desktop`, `listen`, `interface`, `
 
 ## Desktop session
 
-Desktop control needs a graphical session and a model that reads images. It was tested on **X11**. On Wayland it has not been tested. The browser tool needs no desktop: it drives its own hidden browser.
+Desktop control needs a graphical session and a model that reads images. It was tested on **X11**. On native Wayland DeskDive can watch the screen but not click or type: choose the Xorg session on the login screen. The browser tool needs no desktop: it drives its own hidden browser.
 
 ## Network
 

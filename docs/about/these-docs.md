@@ -6,10 +6,10 @@ The site's address is [buildforpeople.dev/docs/local-coworker](https://buildforp
 
 ## How they are kept accurate
 
-- **Generated where possible.** The [kit command reference](../reference/kit-commands.md) is read from the kit's own argument parser, the [model catalogue](../reference/model-catalog.md) from `catalog/models.json`, the [packs](../reference/packs.md) from `pins.json` and `catalog/skill-map.json`, and [What the machine needs](../dependencies.md) from `dependencies.json`. A unit test fails when any of them falls behind its source.
+- **Generated where possible.** The [command reference](../reference/commands.md) is read from Local Coworker's own argument parser, the [model catalogue](../reference/model-catalog.md) from `config/models.json`, the [packs](../reference/packs.md) from `config/versions.json` and `config/skills.json`, and [What the machine needs](../dependencies.md) from `config/dependencies.json`. A unit test fails when any of them falls behind its source.
 - **One source for shared text.** The release notes, security policy, contributing guide and acknowledgements are pulled in from the files at the repository's root, not copied.
 - **Built strictly.** The site is built with `--strict` on every change. A link to a page or heading that does not exist stops the build.
-- **Checked against the code.** The pages describe release 1.0.3. Statements about behaviour were checked against the code when they were written; numbers come from measurements on the test host, which the pages name.
+- **Checked against the code.** The pages describe release 1.5.0. Statements about behaviour were checked against the code when they were written; numbers come from measurements on the test host, which the pages name.
 
 ## Building the site
 
@@ -17,13 +17,13 @@ From a copy of the repository:
 
 ```bash
 python3 -m venv .venv-docs
-.venv-docs/bin/pip install --require-hashes -r locks/docs/requirements.txt
+.venv-docs/bin/pip install --require-hashes -r requirements/docs/requirements.txt
 python3 -I docs-site/package.py vendor   # the pinned copy of Mermaid, which draws the diagrams
 .venv-docs/bin/mkdocs serve          # preview at http://127.0.0.1:8000, rebuilt on every save
 .venv-docs/bin/mkdocs build          # the finished site, in site/
 ```
 
-The build needs Python (CI uses 3.12, the version the lock file is made for) and nothing else on the machine. The dependencies are hash-locked in `locks/docs/requirements.txt`.
+The build needs Python (CI uses 3.12, the version the lock file is made for) and nothing else on the machine. The dependencies are hash-locked in `requirements/docs/requirements.txt`.
 
 | File | What |
 |---|---|
@@ -32,7 +32,7 @@ The build needs Python (CI uses 3.12, the version the lock file is made for) and
 | `docs-site/hooks.py` | Turns links to files outside `docs/` (such as `../SECURITY.md`) into links to GitHub, and stops the build on a link to nothing |
 | `docs-site/overrides/main.html` | The "Something on this page wrong?" line under each page |
 | `scripts/docs-reference.py` | Regenerates the reference pages: `python3 -I scripts/docs-reference.py` |
-| `docs-site/package.py` | Fetches the Mermaid copy pinned in `locks/docs/vendor.json`, and packs the built site as `local-coworker-docs.tar.gz` |
+| `docs-site/package.py` | Fetches the Mermaid copy pinned in `requirements/docs/vendor.json`, and packs the built site as `local-coworker-docs.tar.gz` |
 
 ## Hosting the site
 
@@ -58,7 +58,7 @@ SITE_URL=https://docs.example.org/local-coworker/ .venv-docs/bin/mkdocs build
 
     | Setting | Value |
     |---|---|
-    | Build command | `pip install --require-hashes -r locks/docs/requirements.txt && python3 -I docs-site/package.py vendor && mkdocs build` |
+    | Build command | `pip install --require-hashes -r requirements/docs/requirements.txt && python3 -I docs-site/package.py vendor && mkdocs build` |
     | Output folder | `site` |
     | Environment | `SITE_URL` set to the site's address; Python 3.12 |
 

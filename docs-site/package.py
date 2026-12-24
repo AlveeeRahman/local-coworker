@@ -2,7 +2,7 @@
 """Fetch the site's pinned third-party files, and pack the built site for other websites to serve.
 
     python3 -I docs-site/package.py vendor
-        Fetch each package named in locks/docs/vendor.json, check it against the pinned hashes and
+        Fetch each package named in requirements/docs/vendor.json, check it against the pinned hashes and
         copy the pinned files into docs/ (Mermaid, for the diagrams). Run it before `mkdocs build`.
         Without it the build still works, and Material loads Mermaid from unpkg.com as before.
 
@@ -45,7 +45,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LOCK = ROOT / "locks" / "docs" / "vendor.json"
+LOCK = ROOT / "requirements" / "docs" / "vendor.json"
 NAME = "local-coworker-docs"
 MERMAID = "assets/vendor/mermaid/mermaid.min.js"
 
@@ -104,7 +104,7 @@ def pack(site, out=None) -> int:
                 tar.addfile(info, f)
     tmp.replace(tarball)
     sha = os.environ.get("GITHUB_SHA") or subprocess.run(
-        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT, check=False).stdout.strip()
     meta = {"commit": sha, "built": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     (out / "docs-version.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {tarball} ({tarball.stat().st_size} bytes) and {out / 'docs-version.json'} (commit {sha or 'unknown'})")

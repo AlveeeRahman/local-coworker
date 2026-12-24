@@ -10,7 +10,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: The output of `kit --version`, and how you installed (the one-line installer, or from source at which commit).
+      description: The output of `local-coworker --version`, and how you installed (the one-line installer, or from source at which commit).
     validations:
       required: true
   - type: textarea
@@ -30,7 +30,7 @@ body:
     id: report
     attributes:
       label: Report
-      description: "The output of `kit report`. It lists versions, hardware, what is installed, what the checks found and the end of the install log, with your home folder, account name, machine name and key-shaped text replaced. Read it before you paste it. If the install never got far enough for `kit report` to run, paste the output of `kit probe` and the error instead."
+      description: "The output of `local-coworker report`. It lists versions, hardware, what is installed, what the checks found and the end of the install log, with your home folder, account name, machine name and key-shaped text replaced. Read it before you paste it. If the install never got far enough for `local-coworker report` to run, paste the output of `local-coworker hardware` and the error instead."
       render: text
     validations:
       required: true

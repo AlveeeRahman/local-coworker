@@ -20,16 +20,16 @@ Cloud models are optional. Use them instead of local models on a machine without
 During the install, choose *Local models, plus cloud models* or *Cloud models only* at the first question, or answer yes to *Add a cloud API key as well?*. Afterwards:
 
 ```bash
-kit add key                  # choose providers from a list
-kit add key anthropic        # or name them
+local-coworker add key                  # choose providers from a list
+local-coworker add key anthropic        # or name them
 ```
 
 The key is typed hidden. It is checked for its shape only (for example, an Anthropic key starts with `sk-ant-`); nothing is sent to the provider while you add it.
 
-Without a terminal, the kit reads the key from an environment variable named after the provider: `KIT_KEY_ANTHROPIC`, `KIT_KEY_OPENAI`, `KIT_KEY_OPENROUTER`, `KIT_KEY_GOOGLE`, `KIT_KEY_HUGGINGFACE`.
+Without a terminal, Local Coworker reads the key from an environment variable named after the provider: `LOCAL_COWORKER_KEY_ANTHROPIC`, `LOCAL_COWORKER_KEY_OPENAI`, `LOCAL_COWORKER_KEY_OPENROUTER`, `LOCAL_COWORKER_KEY_GOOGLE`, `LOCAL_COWORKER_KEY_HUGGINGFACE`.
 
 ```bash
-KIT_KEY_OPENROUTER="$(cat ~/secrets/openrouter)" kit add key openrouter --yes
+LOCAL_COWORKER_KEY_OPENROUTER="$(cat ~/secrets/openrouter)" local-coworker add key openrouter --yes
 ```
 
 ## Where keys are kept
@@ -44,23 +44,30 @@ In `.env` in the install folder, with mode 600 so only you can read it, under th
 | Google Gemini | `GEMINI_API_KEY` |
 | Hugging Face | `HF_TOKEN` |
 
-Keys are written nowhere else: not to `config.yaml`, the log, the state file or a command line. `kit report` replaces anything shaped like a key before printing. `kit uninstall` keeps `.env` unless you use `--purge`.
+Keys are written nowhere else: not to `config.yaml`, the log, the state file or a command line. `local-coworker report` replaces anything shaped like a key before printing. `local-coworker uninstall` keeps `.env` unless you use `--purge`.
 
-To change or remove a key, edit `.env` and restart the background process: `coworker gateway restart --detach`.
+To change or remove a key, edit `.env` and restart the background process: `local-coworker gateway restart --detach`.
 
 ## Use a cloud model
 
 Hermes's own model picker chooses a provider and a model:
 
 ```bash
-coworker model
+local-coworker model
 ```
 
 In a chat, `/model` switches model. How Hermes lists and names cloud models is described in [Hermes Agent's documentation](https://github.com/NousResearch/hermes-agent).
 
-`kit default` sets local models only.
+A cloud model needs its provider set too: with `llamacpp`, the provider of local models, it cannot answer. The picker and the installer set both. To do it by hand:
 
-With *Cloud models only*, no local model is installed. In an [answers file](../reference/answers-file.md), `cloud_default` names the model to start with, such as `"anthropic/claude-sonnet-4.6"`; without it, pick one with `coworker model` after the install.
+```bash
+local-coworker config set model.provider anthropic                 # or openrouter, gemini
+local-coworker config set model.default anthropic/claude-sonnet-4.6
+```
+
+`local-coworker default` sets local models only. A cloud model you chose stays the main model when you add a local one or update; the local one can still be the [worker](models.md).
+
+With *Cloud models only*, no local model is installed. In an [answers file](../reference/answers-file.md), `cloud_default` names the model to start with, such as `"anthropic/claude-sonnet-4.6"`; without it, pick one with `local-coworker model` after the install.
 
 ## The Hugging Face token
 

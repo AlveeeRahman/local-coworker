@@ -1,6 +1,6 @@
 # The documentation site. Build it with:
 #
-#   python3 -m venv .venv-docs && .venv-docs/bin/pip install --require-hashes -r locks/docs/requirements.txt
+#   python3 -m venv .venv-docs && .venv-docs/bin/pip install --require-hashes -r requirements/docs/requirements.txt
 #   .venv-docs/bin/mkdocs build --strict          # writes site/
 #   .venv-docs/bin/mkdocs serve                   # preview at http://127.0.0.1:8000
 #
@@ -14,7 +14,7 @@
 site_name: local-coworker docs
 site_description: >-
   Documentation for local-coworker, the easy, plug-and-play local Hermes Agent:
-  install, models, browser and desktop control, voice, memory, skills, and the kit command.
+  install, models, browser and desktop control, voice, memory, skills, and Local Coworker command.
 site_url: !ENV [SITE_URL, "https://buildforpeople.dev/docs/local-coworker/"]
 site_author: local-coworker contributors
 repo_url: https://github.com/AlveeeRahman/local-coworker
@@ -29,7 +29,7 @@ site_dir: site
 strict: true
 
 validation:
-  # Links to files outside docs/ (SECURITY.md, pins.json, ...) are fine on GitHub, where the
+  # Links to files outside docs/ (SECURITY.md, config/versions.json, ...) are fine on GitHub, where the
   # pages are also read. docs-site/hooks.py turns each into a link to the file on GitHub and
   # stops the build for any link it cannot resolve, so none is left broken.
   links:
@@ -161,6 +161,7 @@ nav:
       - Context window: guides/context-window.md
       - Browser and desktop control: guides/browser-and-desktop.md
       - Voice: guides/voice.md
+      - Raven: guides/raven.md
       - Project memory: guides/project-memory.md
       - Skills: guides/skills.md
       - Workflow add-ons: guides/add-ons.md
@@ -173,6 +174,7 @@ nav:
       - concepts/index.md
       - How it fits together: concepts/architecture.md
       - Engines and speed: concepts/engines.md
+      - What the model is told: concepts/prompt.md
       - How browser and desktop work together: desktop-and-browser.md
       - DeskDive integration: concepts/deskdive.md
       - Security model: concepts/security.md
@@ -180,9 +182,9 @@ nav:
       - Reproducibility: reproducibility.md
   - Reference:
       - reference/index.md
-      - kit commands: reference/kit-commands.md
+      - Commands: reference/commands.md
       - Components: reference/components.md
-      - Settings the kit changes: reference/settings.md
+      - Settings Local Coworker changes: reference/settings.md
       - In the chat: reference/chat-commands.md
       - Answers file: reference/answers-file.md
       - Environment variables: reference/environment-variables.md
@@ -203,4 +205,5 @@ nav:
       - Acknowledgements: about/acknowledgements.md
       - Security policy: about/security-policy.md
       - Contributing: about/contributing.md
+      - How Hermes is updated: about/hermes-updates.md
       - About these docs: about/these-docs.md

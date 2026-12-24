@@ -1,0 +1,29 @@
+# The rules are named here, because ruff's own default set changes from version to version.
+# Run: ruff check .      CI runs the same with the version pinned in .github/workflows/ci.yml.
+target-version = "py39"
+line-length = 130
+# Skills by other authors, kept as they wrote them.
+extend-exclude = ["agent/skill-packs"]
+
+[lint]
+select = [
+  "E4", "E7", "E9", "F",      # errors: broken imports, statements and names
+  "B", "BLE", "S110",         # likely bugs, and errors swallowed without a word
+  "I", "UP", "SIM", "RUF",    # import order, current syntax, simpler forms
+  "PLW1510", "PLR1711", "PLC0206", "FURB", "RET501", "EXE", "DTZ006",
+]
+ignore = [
+  "RUF001", "RUF002", "RUF003",   # typographic characters in text people read are meant
+  "RUF005",                       # a list built with + reads better in command lines
+  "SIM105", "SIM108",             # contextlib.suppress and one-line if are a matter of taste
+  "B904", "B905",                 # Python 3.9 has no zip(strict=)
+]
+
+[lint.per-file-ignores]
+# These put a folder on the import path, or choose a GTK version, before they import from it.
+"tests/*" = ["E402", "RUF012", "SIM117"]
+"scripts/docs-reference.py" = ["E402"]
+"agent/checks/speed/*" = ["E402"]
+
+[lint.isort]
+known-first-party = ["local_coworker"]

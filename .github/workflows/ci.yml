@@ -8,7 +8,7 @@ name: ci
 # The install job then does what no dry run can: it installs for real on a
 # machine that has never seen the project. A hosted runner has no GPU, so it
 # installs the agent with a cloud key and no local model, adds the speech
-# recogniser, and runs `kit doctor`.
+# recogniser, and runs `local-coworker doctor`.
 on:
   push:
     branches: [main]
@@ -38,45 +38,48 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Unit tests
-        run: python -m unittest discover -s tests -v
+        run: |
+          python -m unittest discover -s tests -v
+          for test in agent/plugins/project-brain/test_*.py; do python "$test"; done
       - name: Shell syntax
         run: |
-          for script in install.sh kit.sh get.sh scripts/build-release.sh overlay/bin/engineering-loop overlay/bin/project-brain \
-                        overlay/bin/deskdive-local overlay/checks/speed/browser-task.sh; do
+          for script in install.sh bin/local-coworker get.sh scripts/build-release.sh agent/scripts/engineering-loop agent/scripts/project-brain \
+                        agent/scripts/deskdive-local agent/scripts/playwright-local agent/scripts/session-display.sh \
+                        agent/checks/speed/browser-task.sh; do
             bash -n "$script"
           done
       - name: Python compiles
-        run: python -m compileall -q kit overlay tests
-      - name: No undefined names or unused code (pyflakes, hash-locked)
+        run: python -m compileall -q src agent tests
+      - name: No finding from the linter (ruff, hash-locked; its rules are in ruff.toml)
         if: matrix.python == '3.12'
         run: |
-          python -m pip install --quiet --require-hashes -r locks/dev/requirements.txt
-          python -m pyflakes kit overlay tests scripts docs-site
+          python -m pip install --quiet --require-hashes -r requirements/dev/requirements.txt
+          python -m ruff check .
       - name: Shell scripts pass shellcheck at error level
         if: matrix.python == '3.12'
-        run: shellcheck --severity=error install.sh kit.sh get.sh scripts/*.sh
+        run: shellcheck --severity=error install.sh bin/local-coworker get.sh scripts/*.sh
       - name: Dry run, planned for a 20 GiB GPU
         run: |
-          KIT_PYTHON=python ./install.sh --yes --dry-run --assume-vram 20 --assume-ram 60 --root "$RUNNER_TEMP/dry" | tee plan.txt
+          LOCAL_COWORKER_PYTHON=python ./install.sh --yes --dry-run --assume-vram 20 --assume-ram 60 --root "$RUNNER_TEMP/dry" | tee plan.txt
           grep -q "Qwen4 35B-A3B" plan.txt
           grep -q "Dry run finished. Nothing was changed." plan.txt
       - name: Dry run, planned for a small GPU, stops with advice instead of installing nothing
         run: |
-          if KIT_PYTHON=python ./install.sh --yes --dry-run --assume-vram 6 --assume-ram 16 --root "$RUNNER_TEMP/dry" > small.txt 2>&1; then
+          if LOCAL_COWORKER_PYTHON=python ./install.sh --yes --dry-run --assume-vram 6 --assume-ram 16 --root "$RUNNER_TEMP/dry" > small.txt 2>&1; then
             echo "expected the installer to stop"; cat small.txt; exit 1
           fi
           grep -q "no model was chosen" small.txt
       - name: Dry run from the example answers file
-        run: KIT_PYTHON=python ./install.sh --answers docs/answers.example.json --dry-run --assume-vram 20 --assume-ram 60 --root "$RUNNER_TEMP/dry"
+        run: LOCAL_COWORKER_PYTHON=python ./install.sh --answers examples/answers.json --dry-run --assume-vram 20 --assume-ram 60 --root "$RUNNER_TEMP/dry"
       - name: Dry runs changed nothing
         run: test ! -e "$RUNNER_TEMP/dry" && test ! -e "$HOME/.config/local-coworker"
       - name: Full-screen interface through a pseudo-terminal
         if: matrix.python == '3.12'
-        run: KIT_PYTHON=python python tests/drive_tui.py
+        run: LOCAL_COWORKER_PYTHON=python python tests/drive_tui.py
 
   # The paper's test (arXiv:2512.22387): does it run in a clean environment that holds only the
   # dependencies it declares? Each container starts as a bare base system, gets exactly the packages
-  # `kit deps` lists for the core install, and then an ordinary user runs the unit tests and the
+  # `local-coworker dependencies` lists for the core install, and then an ordinary user runs the unit tests and the
   # install. A dependency the list forgot fails here.
   clean-room:
     name: clean room, ${{ matrix.name }}
@@ -109,7 +112,7 @@ jobs:
           MANAGER: ${{ matrix.manager }}
         run: |
           # core is the install; bootstrap is get.sh, which the unit tests run against a local server.
-          packages="$(./kit.sh deps "--$MANAGER" core bootstrap)"
+          packages="$(bin/local-coworker dependencies "--$MANAGER" core bootstrap)"
           echo "declared for the core install and the one-line installer: $packages"
           docker run --rm -v "$PWD":/src:ro "$IMAGE" bash /src/scripts/clean-room.sh "$MANAGER" $packages
 
@@ -135,130 +138,81 @@ jobs:
       - name: The key is private and nowhere else
         run: |
           test "$(stat -c %a "$RUNNER_TEMP/coworker/.env")" = 600
-          ! grep -r "sk-or-v1-" "$RUNNER_TEMP/coworker/logs" "$RUNNER_TEMP/coworker/kit-state.json" "$RUNNER_TEMP/coworker/config.yaml"
+          if grep -r "sk-or-v1-" "$RUNNER_TEMP/coworker/logs" "$RUNNER_TEMP/coworker/install-state.json" "$RUNNER_TEMP/coworker/config.yaml"; then echo "should not be there"; exit 1; fi
       - name: Doctor
-        run: ./kit.sh doctor --root "$RUNNER_TEMP/coworker" --ui none
+        run: bin/local-coworker doctor --root "$RUNNER_TEMP/coworker" --ui none
       - name: The agent starts
         run: '"$RUNNER_TEMP/coworker/bin/coworker" --version'
       - name: Running the install again changes nothing and still passes
         run: |
           ./install.sh --answers "$RUNNER_TEMP/answers.json" --root "$RUNNER_TEMP/coworker" --no-links
-          ./kit.sh doctor --root "$RUNNER_TEMP/coworker" --ui none
+          bin/local-coworker doctor --root "$RUNNER_TEMP/coworker" --ui none
       - name: Add voice typing (hash-locked packages, checksum-pinned model)
-        run: ./kit.sh add listen --root "$RUNNER_TEMP/coworker" --ui none
+        run: bin/local-coworker add listen --root "$RUNNER_TEMP/coworker" --ui none
       - name: Add the skill packs (each fetched at its pinned commit)
         run: |
-          ./kit.sh add skills --root "$RUNNER_TEMP/coworker" --ui none
-          for skill in doublecheck research-hound skill-vision agent-oracle market-research meeting-synthesizer prd-generator stakeholder-updates user-story-writer llm-wiki research-paper-writing grill-me ast-grep avoid-ai-writing docx pptx xlsx security-threat-model security-best-practices; do
+          bin/local-coworker add skills --root "$RUNNER_TEMP/coworker" --ui none
+          for skill in doublecheck research-hound skill-vision agent-oracle llm-wiki research-paper-writing grill-me ast-grep docx pptx xlsx skill-creator mcp-builder agent-workflow-designer skill-tester mcp-server-builder blender-core blender-character-rigging blender-animation blender-export-pipelines threejs-animation security-best-practices deep-research hall-hunter huggingface local-pdf long-run-ops machine-learning; do
             test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/SKILL.md"
             test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/UPSTREAM.md"
             # The licence travels with each skill, under whichever name its repository uses.
             test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/LICENSE" || test -s "$RUNNER_TEMP/coworker/skills/upstream/$skill/LICENSE.txt"
           done
-          grep -q "Running on Hermes" "$RUNNER_TEMP/coworker/skills/upstream/prd-generator/SKILL.md"
           grep -q "Running on Hermes" "$RUNNER_TEMP/coworker/skills/upstream/docx/SKILL.md"
           test -s "$RUNNER_TEMP/coworker/skills/upstream/docx/LICENSE.txt"
-          test -s "$RUNNER_TEMP/coworker/skills/upstream/security-threat-model/LICENSE.txt"
+          # Who wrote a skill is in its licence; no account name or home folder of a person is anywhere else.
+          if grep -rlE "/(home|Users)/[a-z]+/(Desktop|Documents|dev)" "$RUNNER_TEMP/coworker/skills/upstream"; then echo "should not be there"; exit 1; fi
           test ! -e "$RUNNER_TEMP/coworker/skills/upstream/research-hound/.github"
-      - name: Hermes lists the pack skills and the kit's own
+      - name: Hermes lists the pack skills and Local Coworker's own
         run: |
           "$RUNNER_TEMP/coworker/bin/coworker" skills list > skills.txt 2>&1 || { cat skills.txt; exit 1; }
-          for skill in doublecheck research-hound skill-vision agent-oracle prd-generator agent-reach engineering-loop grill-me avoid-ai-writing docx security-threat-model; do
+          for skill in deep-research research-hound skill-vision agent-oracle agent-reach engineering-loop grill-me hall-hunter docx blender-core local-pdf; do
             grep -q "$skill" skills.txt || { echo "Hermes does not list $skill"; cat skills.txt; exit 1; }
           done
       - name: Adding the packs again changes nothing; removing them takes only theirs
         run: |
-          ./kit.sh add skills --root "$RUNNER_TEMP/coworker" --ui none | tee again.txt
-          test "$(grep -c '^  have ' again.txt)" = 19
+          bin/local-coworker add skills --root "$RUNNER_TEMP/coworker" --ui none | tee again.txt
+          test "$(grep -c '^  have ' again.txt)" = 28
           # The map of which skill does which job lists what is installed, once.
-          test "$(grep -c 'kit:skill-map start' "$RUNNER_TEMP/coworker/SOUL.md")" = 1
-          grep -q '`doublecheck`' "$RUNNER_TEMP/coworker/SOUL.md"
-          ./kit.sh remove skills --root "$RUNNER_TEMP/coworker" --ui none
-          test ! -e "$RUNNER_TEMP/coworker/skills/upstream/doublecheck"
+          test "$(grep -c 'local-coworker:skill-map start' "$RUNNER_TEMP/coworker/SOUL.md")" = 1
+          grep -q '`deep-research`' "$RUNNER_TEMP/coworker/SOUL.md"
+          bin/local-coworker remove skills --root "$RUNNER_TEMP/coworker" --ui none
+          test ! -e "$RUNNER_TEMP/coworker/skills/upstream/deep-research"
           test -s "$RUNNER_TEMP/coworker/skills/research/agent-reach/SKILL.md"
-          ! grep -q '`doublecheck`' "$RUNNER_TEMP/coworker/SOUL.md"
-      - name: Add the extra plugins (each fetched at its pinned commit) and ask Hermes about them
-        run: |
-          ./kit.sh add plugins planning-with-files hermes-lcm --root "$RUNNER_TEMP/coworker" --ui none
-          for plugin in planning-with-files hermes-lcm; do
-            test -s "$RUNNER_TEMP/coworker/plugins/$plugin/plugin.yaml"
-            test -s "$RUNNER_TEMP/coworker/plugins/$plugin/UPSTREAM.md"
-            test -s "$RUNNER_TEMP/coworker/skills/upstream/$plugin/SKILL.md"
-          done
-          grep -q "engine: lcm" "$RUNNER_TEMP/coworker/config.yaml"
-          # --plain: the default table shortens long names to fit the terminal.
-          "$RUNNER_TEMP/coworker/bin/coworker" plugins list --plain --no-bundled 2>&1 | tee plugins.txt
-          grep -q "planning-with-files" plugins.txt
-          grep -q "hermes-lcm" plugins.txt
-          # Hermes's own check of each plugin: its manifest, and what it registers.
-          for plugin in planning-with-files hermes-lcm; do
-            "$RUNNER_TEMP/coworker/bin/coworker" plugins doctor "$RUNNER_TEMP/coworker/plugins/$plugin" 2>&1 | tee "doctor-$plugin.txt"
-            ! grep -q "ERROR" "doctor-$plugin.txt"
-          done
-      - name: Both plugins load in Hermes's own plugin loader
-        run: |
-          python="$(ls -d "$RUNNER_TEMP"/coworker/installs/*/environments/*/venv/bin/python3 | tail -1)"
-          cd "$RUNNER_TEMP/coworker/hermes-agent"
-          HERMES_HOME="$RUNNER_TEMP/coworker" "$python" - <<'PY'
-          import importlib.util, os, sys, traceback
-          from pathlib import Path
-          sys.path.insert(0, os.getcwd())
-          home = Path(os.environ["HERMES_HOME"])
-          failed = []
-          for name in ("planning-with-files", "hermes-lcm"):
-              folder = home / "plugins" / name
-              module = "kitcheck_" + name.replace("-", "_")
-              try:
-                  spec = importlib.util.spec_from_file_location(module, folder / "__init__.py",
-                                                                submodule_search_locations=[str(folder)])
-                  loaded = importlib.util.module_from_spec(spec)
-                  sys.modules[module] = loaded
-                  spec.loader.exec_module(loaded)
-                  print(f"{name}: imported; register() present: {callable(getattr(loaded, 'register', None))}")
-                  if not callable(getattr(loaded, "register", None)):
-                      failed.append(name)
-              except Exception:
-                  traceback.print_exc()
-                  failed.append(name)
-          sys.exit(1 if failed else 0)
-          PY
+          if grep -q '`deep-research`' "$RUNNER_TEMP/coworker/SOUL.md"; then echo "should not be there"; exit 1; fi
       - name: The sandbox plugin is turned on only where a trial sandbox starts
         run: |
-          if ./kit.sh add plugins bubblewrap --root "$RUNNER_TEMP/coworker" --ui none > sandbox.txt 2>&1; then
+          if bin/local-coworker add plugins bubblewrap --root "$RUNNER_TEMP/coworker" --ui none > sandbox.txt 2>&1; then
             cat sandbox.txt
             grep -q "backend: bubblewrap" "$RUNNER_TEMP/coworker/config.yaml"
-            ./kit.sh remove plugins bubblewrap --root "$RUNNER_TEMP/coworker" --ui none
-            ! grep -q "backend: bubblewrap" "$RUNNER_TEMP/coworker/config.yaml"
+            bin/local-coworker remove plugins bubblewrap --root "$RUNNER_TEMP/coworker" --ui none
+            if grep -q "backend: bubblewrap" "$RUNNER_TEMP/coworker/config.yaml"; then echo "should not be there"; exit 1; fi
             echo "a sandbox starts on this runner: turned on, then removed"
           else
             cat sandbox.txt
             grep -q "was not turned on" sandbox.txt
-            ! grep -q "backend: bubblewrap" "$RUNNER_TEMP/coworker/config.yaml"
+            if grep -q "backend: bubblewrap" "$RUNNER_TEMP/coworker/config.yaml"; then echo "should not be there"; exit 1; fi
             test ! -e "$RUNNER_TEMP/coworker/plugins/bubblewrap"
             echo "no sandbox can start on this runner: refused, nothing changed"
           fi
       - name: The security plugin installs through Hermes's catalogue at its pin
         run: |
-          ./kit.sh add plugins hermes-security --root "$RUNNER_TEMP/coworker" --ui none
+          bin/local-coworker add plugins hermes-security --root "$RUNNER_TEMP/coworker" --ui none
           grep -q "HERMES_SECURITY_DEPENDENCY_CHECK=off" "$RUNNER_TEMP/coworker/.env"
           "$RUNNER_TEMP/coworker/bin/coworker" plugins doctor "$RUNNER_TEMP/coworker/plugins/hermes-security" 2>&1 | tee doctor-security.txt
-          ! grep -q "ERROR" doctor-security.txt
-          ./kit.sh remove plugins hermes-security --root "$RUNNER_TEMP/coworker" --ui none
+          if grep -q "ERROR" doctor-security.txt; then echo "should not be there"; exit 1; fi
+          bin/local-coworker remove plugins hermes-security --root "$RUNNER_TEMP/coworker" --ui none
           test ! -e "$RUNNER_TEMP/coworker/plugins/hermes-security"
-      - name: Removing one plugin undoes its settings and leaves the other
-        run: |
-          ./kit.sh remove plugins hermes-lcm --root "$RUNNER_TEMP/coworker" --ui none
-          test ! -e "$RUNNER_TEMP/coworker/plugins/hermes-lcm"
-          ! grep -q "engine: lcm" "$RUNNER_TEMP/coworker/config.yaml"
-          test -s "$RUNNER_TEMP/coworker/plugins/planning-with-files/plugin.yaml"
-          ./kit.sh doctor --root "$RUNNER_TEMP/coworker" --ui none
       - name: Add the workflow add-ons (Ponytail, Superpowers, Humanizer, Caveman, two Hermes plugins)
         run: |
-          ./kit.sh add addons --root "$RUNNER_TEMP/coworker" --ui none
+          bin/local-coworker add addons --root "$RUNNER_TEMP/coworker" --ui none
           test -d "$RUNNER_TEMP/coworker/plugins/ponytail" && test -d "$RUNNER_TEMP/coworker/plugins/superpowers"
           test -s "$RUNNER_TEMP/coworker/skills/upstream/caveman/SKILL.md"
-          "$RUNNER_TEMP/coworker/bin/coworker" import-agent --help > import-agent.txt 2>&1 || { cat import-agent.txt; exit 1; }
-          ./kit.sh doctor --root "$RUNNER_TEMP/coworker" --ui none
+          "$RUNNER_TEMP/coworker/bin/coworker" plugins list --plain --no-bundled 2>&1 | tee plugins.txt
+          grep -q "advanced-delegation" plugins.txt      # without it the swarm has no routes
+          "$RUNNER_TEMP/coworker/bin/coworker" plugins doctor "$RUNNER_TEMP/coworker/plugins/advanced-delegation" 2>&1 | tee doctor-swarm.txt
+          if grep -q "ERROR" doctor-swarm.txt; then echo "should not be there"; exit 1; fi
+          bin/local-coworker doctor --root "$RUNNER_TEMP/coworker" --ui none
       - name: Install log
         if: always()
-        run: tail -n 200 "$RUNNER_TEMP/coworker/logs/kit.log" || true
+        run: tail -n 200 "$RUNNER_TEMP/coworker/logs/install.log" || true

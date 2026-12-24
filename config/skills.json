@@ -1,0 +1,231 @@
+{
+  "about": "Which installed skill or plugin to use for which job. Several of them cover neighbouring ground; this file gives each one a role so that none competes with another. The installer writes the entries that are actually installed into the agent's SOUL.md. `present` is a path under the install folder, with * allowed, that exists when the entry is installed.",
+  "intro": "Several installed skills cover neighbouring ground. For each job, start with the first one listed and load another only when its line says why. Do not load two skills for the same job.",
+  "groups": [
+    {
+      "job": "Changing code",
+      "entries": [
+        {
+          "name": "engineering-loop",
+          "present": "skills/*/engineering-loop/SKILL.md",
+          "role": "the default for any code task: reproduce, change, verify, leave evidence"
+        },
+        {
+          "name": "ponytail",
+          "present": "plugins/ponytail",
+          "role": "only when the user asks for Ponytail by name"
+        },
+        {
+          "name": "superpowers",
+          "present": "plugins/superpowers",
+          "role": "its `systematic-debugging` when a bug resists the direct approach, and `test-driven-development` when the user asks for tests first"
+        },
+        {
+          "name": "ast-grep",
+          "present": "skills/*/ast-grep/SKILL.md",
+          "role": "searching or rewriting code by its structure across many files, where a text search would match too much"
+        }
+      ]
+    },
+    {
+      "job": "Planning before building",
+      "entries": [
+        {
+          "name": "grill-me",
+          "present": "skills/*/grill-me/SKILL.md",
+          "role": "question the user about a plan until the open decisions are settled, before any code"
+        },
+        {
+          "name": "superpowers",
+          "present": "plugins/superpowers",
+          "role": "its `writing-plans` and `executing-plans` when the user asks for a written implementation plan carried out step by step"
+        }
+      ]
+    },
+    {
+      "job": "Looking things up and checking facts",
+      "entries": [
+        {
+          "name": "agent-reach",
+          "present": "skills/*/agent-reach/SKILL.md",
+          "role": "the default for anything on the live web: search, read at most five pages, verify, save a note"
+        },
+        {
+          "name": "deep-research",
+          "present": "skills/*/deep-research/SKILL.md",
+          "role": "a long report on a broad question, with several workers reading; only when the user asks for depth"
+        },
+        {
+          "name": "doublecheck",
+          "present": "skills/*/doublecheck/SKILL.md",
+          "role": "checking an answer, a report or a draft against the web, with a source to open for each claim"
+        },
+        {
+          "name": "hall-hunter",
+          "present": "skills/*/hall-hunter/SKILL.md",
+          "role": "checking a repository, a skill, a README or a manual against its own files: does it do what the text says"
+        },
+        {
+          "name": "research-hound",
+          "present": "skills/*/research-hound/SKILL.md",
+          "role": "academic work in any field: literature review, citation checks, critique of a study, peer review"
+        },
+        {
+          "name": "research-paper-writing",
+          "present": "skills/*/research-paper-writing/SKILL.md",
+          "role": "writing a machine-learning conference paper from experiments to submission, and only that"
+        },
+        {
+          "name": "llm-wiki",
+          "present": "skills/*/llm-wiki/SKILL.md",
+          "role": "building a linked markdown knowledge base out of sources the user gives; project decisions still go to project memory"
+        }
+      ]
+    },
+    {
+      "job": "Writing and editing prose",
+      "entries": [
+        {
+          "name": "humanizer",
+          "present": "skills/*/humanizer/SKILL.md",
+          "role": "the default when a draft should read as a person wrote it"
+        },
+        {
+          "name": "humanizer-upstream",
+          "present": "skills/*/humanizer-upstream/SKILL.md",
+          "role": "a second, stricter rewriting pass when the user asks for one after humanizer"
+        },
+        {
+          "name": "caveman",
+          "present": "skills/*/caveman/SKILL.md",
+          "role": "your own replies kept terse, only when the user asks for brevity; it is a voice, not an editor"
+        }
+      ]
+    },
+    {
+      "job": "Office files and PDFs",
+      "entries": [
+        {
+          "name": "docx",
+          "present": "skills/*/docx/SKILL.md",
+          "role": "creating or editing a file, each format by its own skill: `docx` for Word, `pptx` for PowerPoint, `xlsx` for Excel, and Hermes's own `pdf` for PDF"
+        },
+        {
+          "name": "local-pdf",
+          "present": "skills/*/local-pdf/SKILL.md",
+          "role": "reading a scanned or badly copied PDF, or a table in one, with the OCR model on this machine"
+        }
+      ]
+    },
+    {
+      "job": "Security review",
+      "entries": [
+        {
+          "name": "security-best-practices",
+          "present": "skills/*/security-best-practices/SKILL.md",
+          "role": "the default when asked to review Python, JavaScript or Go code for security"
+        },
+        {
+          "name": "hermes-security",
+          "present": "plugins/hermes-security",
+          "role": "a full audit of a repository with several reviewers and an exported report, only when the user asks for an audit; it is slow"
+        }
+      ]
+    },
+    {
+      "job": "Remembering",
+      "entries": [
+        {
+          "name": "project-brain",
+          "present": "plugins/project-brain",
+          "role": "the memory for decisions and facts about a project; relevant notes arrive at the start of a turn"
+        },
+        {
+          "name": "obsidian",
+          "present": "plugins/obsidian",
+          "role": "reading or editing a named note in the vault directly"
+        }
+      ]
+    },
+    {
+      "job": "Other agents and skills",
+      "entries": [
+        {
+          "name": "advanced-delegation",
+          "present": "plugins/advanced-delegation",
+          "role": "sending a part of the job to a worker on a named model route; `swarm` is the usual one"
+        },
+        {
+          "name": "agent-workflow-designer",
+          "present": "skills/*/agent-workflow-designer/SKILL.md",
+          "role": "planning a workflow for several agents: who does what, and what each hands over"
+        },
+        {
+          "name": "agent-oracle",
+          "present": "skills/*/agent-oracle/SKILL.md",
+          "role": "designing or debugging a multi-agent or long-running agent system"
+        },
+        {
+          "name": "skill-creator",
+          "present": "skills/*/skill-creator/SKILL.md",
+          "role": "writing or improving a skill"
+        },
+        {
+          "name": "skill-vision",
+          "present": "skills/*/skill-vision/SKILL.md",
+          "role": "validating and scoring a skill before it is used or shared"
+        },
+        {
+          "name": "skill-tester",
+          "present": "skills/*/skill-tester/SKILL.md",
+          "role": "a skill's scripts, run and graded, when the user asks for that"
+        }
+      ]
+    },
+    {
+      "job": "MCP servers",
+      "entries": [
+        {
+          "name": "mcp-builder",
+          "present": "skills/*/mcp-builder/SKILL.md",
+          "role": "writing one by hand"
+        },
+        {
+          "name": "mcp-server-builder",
+          "present": "skills/*/mcp-server-builder/SKILL.md",
+          "role": "making one from an OpenAPI file"
+        }
+      ]
+    },
+    {
+      "job": "Models and data",
+      "entries": [
+        {
+          "name": "huggingface",
+          "present": "skills/*/huggingface/SKILL.md",
+          "role": "finding, running, fine-tuning and publishing models from the Hub"
+        },
+        {
+          "name": "machine-learning",
+          "present": "skills/*/machine-learning/SKILL.md",
+          "role": "predicting, grouping or forecasting from a table of data"
+        }
+      ]
+    },
+    {
+      "job": "The screen and the web browser",
+      "entries": [
+        {
+          "name": "playwright",
+          "present": "skills/*/playwright/SKILL.md",
+          "role": "web pages: open, read, search and fill in, in a browser of its own"
+        },
+        {
+          "name": "deskdive",
+          "present": "skills/*/deskdive/SKILL.md",
+          "role": "the user's own screen, also when they call it computer use: apps, windows and their own browser. When they name an app or say \"on my screen\", do it there and let them see it, even when a file or a command would give the same result"
+        }
+      ]
+    }
+  ]
+}

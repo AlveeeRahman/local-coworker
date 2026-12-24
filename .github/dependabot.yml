@@ -1,5 +1,5 @@
 # Dependabot proposes updates for the pinned GitHub Actions, the browser
-# tool's npm lock file and the two hash-locked Python environments. Every pull
+# tool's npm lock file and the hash-locked Python environments. Every pull
 # request it opens still has to pass CI and review before it can merge.
 version: 2
 updates:
@@ -11,12 +11,15 @@ updates:
       actions:
         patterns: ["*"]
   - package-ecosystem: npm
-    directory: /locks/playwright-mcp
+    directory: /requirements/playwright-mcp
     schedule:
       interval: weekly
   - package-ecosystem: pip
     directories:
-      - /locks/asr
-      - /locks/qwen-tts
+      - /requirements/asr
+      - /requirements/qwen-tts
+      - /requirements/raven
+      - /requirements/docs
+      - /requirements/dev
     schedule:
       interval: weekly
