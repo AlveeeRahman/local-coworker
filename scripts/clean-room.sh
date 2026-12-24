@@ -19,7 +19,9 @@ if [[ "${1:-}" == "as-user" ]]; then
   echo "== Local Coworker's own check of its dependencies"
   "$project/bin/local-coworker" dependencies | sed -n '1,12p'
   echo "== unit tests"
-  (cd "$project" && python3 -I -m unittest discover -s tests 2>&1 | grep -v '^  removing' | tail -n 3)
+  (cd "$project" && python3 -I -m unittest discover -s tests > "$HOME/tests.txt" 2>&1) ||
+    { grep -A 40 -E '^(FAIL|ERROR):' "$HOME/tests.txt"; exit 1; }
+  tail -n 3 "$HOME/tests.txt"
   echo "== install"
   key="sk-or-v1-$(python3 -c 'import secrets; print(secrets.token_hex(24))')"   # made up here; sent nowhere
   umask 077

@@ -34,16 +34,17 @@ archive="local-coworker-$version.tar.gz"
 # kit/cli.py, and then start kit.sh. These two small files let them.
 prefix="local-coworker-$version"
 git -C "$here" archive --format=tar --prefix="$prefix/" \
-  --add-virtual-file="$prefix/kit/cli.py:# Only here so that versions up to 1.0.x accept this archive. The program is in src/." \
   HEAD -- . ':(exclude).github' ':(exclude)docs/assets' > "$out/release.tar"
 shim="$(mktemp -d)"
 trap 'rm -rf "$shim"' EXIT
-mkdir "$shim/$prefix"
+mkdir -p "$shim/$prefix/kit"
+echo "# Only here so that versions up to 1.0.x accept this archive. The program is in src/." > "$shim/$prefix/kit/cli.py"
 printf '%s\n' '#!/usr/bin/env bash' '# The name of bin/local-coworker up to 1.0.x, which start this file after an update.' \
   'exec "$(dirname -- "$(readlink -f -- "$0")")/bin/local-coworker" "$@"' > "$shim/$prefix/kit.sh"
 chmod 755 "$shim/$prefix/kit.sh"
+chmod 644 "$shim/$prefix/kit/cli.py"
 tar --append --file "$out/release.tar" --owner=0 --group=0 --numeric-owner --mtime="@$(git -C "$here" log -1 --format=%ct)" \
-  -C "$shim" "$prefix/kit.sh"
+  -C "$shim" "$prefix/kit.sh" "$prefix/kit/cli.py"
 gzip -n -9 < "$out/release.tar" > "$out/$archive"
 rm "$out/release.tar"
 sum="$(sha256sum "$out/$archive" | cut -d' ' -f1)"

@@ -203,9 +203,10 @@ def set_up_skills(ctx: Context, only: str = "") -> None:
                 stamp = f"Local Coworker {__version__} · {pack['license']}\n"
             elif origin:
                 # Already on disk, but as this release has them: a file in the checkout may have been changed since.
-                with hermes_update.as_released(ctx, "optional-skills") as released:
-                    if (released / "optional-skills").is_dir():
-                        shutil.copytree(released / "optional-skills", Path(tmp) / "source")
+                with hermes_update.as_released(ctx, "optional-skills", "LICENSE") as released:
+                    for part, name in (("optional-skills", "source"), ("LICENSE", "LICENSE")):      # build_skill looks for it there
+                        if (released / part).exists():
+                            shutil.move(released / part, Path(tmp) / name)
                 source = Path(tmp) / "source"
                 if not source.is_dir():
                     warn("this Hermes has no optional-skills folder; the hermes-optional pack was left out")

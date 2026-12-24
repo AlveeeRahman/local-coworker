@@ -250,6 +250,7 @@ class Register(Install):
     def optional_pack(self, text=""):
         """Hermes's optional pack with one skill, installed. Returns where it is."""
         self.skill("hermes-agent/optional-skills/research/nice")
+        (self.ctx.checkout / "LICENSE").write_text("MIT, Hermes\n", encoding="utf-8")
         self.release()
         self.quietly(agent_files.keep_skills_in_use, self.ctx)
         self.skill("hermes-agent/optional-skills/research/nice", text=text)
@@ -262,6 +263,7 @@ class Register(Install):
         placed = self.optional_pack(text="A line that a command added.\n")
         self.assertTrue(self.used(placed))
         self.assertNotIn("a command added", (placed / "SKILL.md").read_text(encoding="utf-8"))
+        self.assertEqual((placed / "LICENSE").read_text(encoding="utf-8"), "MIT, Hermes\n")
 
     def test_what_the_user_removed_does_not_come_back_by_a_command(self):
         placed = self.optional_pack()
