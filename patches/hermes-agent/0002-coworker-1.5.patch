@@ -6708,7 +6708,7 @@ index 744d761..59ade57 100644
          return True
      if not cmd.gateway_config_gate:
 diff --git a/hermes_cli/commands_completion.py b/hermes_cli/commands_completion.py
-index c7ed287..ca9cee0 100644
+index c7ed287..c3bf598 100644
 --- a/hermes_cli/commands_completion.py
 +++ b/hermes_cli/commands_completion.py
 @@ -17,6 +17,7 @@ from typing import Any, Dict, Optional, Tuple
@@ -6728,7 +6728,46 @@ index c7ed287..ca9cee0 100644
          try:
              return self._command_filter is None or bool(self._command_filter(slash_command))
          except Exception:
-@@ -437,7 +440,7 @@ class SlashCommandCompleter(Completer):
+@@ -352,6 +355,7 @@ class SlashCommandCompleter(Completer):
+ 
+     def _context_completions(self, word: str, limit: int = 30):
+         """@ completions: static refs, ``@file:``/``@folder:`` paths, else fuzzy project files."""
++        from agent.context_references import format_reference_value
+         lowered = word.lower()
+         for candidate, meta in _STATIC_CONTEXT_REFS:
+             if candidate.startswith(lowered) and candidate != lowered:
+@@ -364,9 +368,11 @@ class SlashCommandCompleter(Completer):
+                 if not expanded or expanded == ".":
+                     expanded = "./"
+                 # `@folder:` = dirs only, `@file:` = files only (else `@folder:` lists dotfiles).
+-                yield from _dir_completions(
++                for item in _dir_completions(
+                     expanded, word, limit, lambda fp: f"{prefix}{os.path.relpath(fp)}",
+-                    want_dir=(prefix == "@folder:"))
++                    want_dir=(prefix == "@folder:")):
++                    item.text = prefix + format_reference_value(item.text[len(prefix):])
++                    yield item
+                 return
+         yield from self._fuzzy_file_completions(word, word[1:], limit)
+ 
+@@ -402,6 +408,7 @@ class SlashCommandCompleter(Completer):
+ 
+     def _fuzzy_file_completions(self, word: str, query: str, limit: int = 20):
+         """Fuzzy file completions for bare @query (no query = recently modified files)."""
++        from agent.context_references import format_reference_value
+         files = self._get_project_files()
+         if query:
+             scored = sorted(
+@@ -414,7 +421,7 @@ class SlashCommandCompleter(Completer):
+             if query:
+                 meta = f"{fp}  {meta}" if meta else fp
+             yield _completion(
+-                f"@{'folder' if is_dir else 'file'}:{fp}", word, os.path.basename(fp), meta)
++                f"@{'folder' if is_dir else 'file'}:{format_reference_value(fp)}", word, os.path.basename(fp), meta)
+ 
+     def get_completions(self, document, complete_event):
+         text = document.text_before_cursor
+@@ -437,7 +444,7 @@ class SlashCommandCompleter(Completer):
                  yield from self._stacked_skill_completions(text)
                  return
              handler, single_word = _DYNAMIC_COMPLETIONS.get(base_cmd, (None, False))
@@ -12276,6 +12315,31 @@ index 0000000..b2aedbe
 +    with patch("approval.gate.has_blocking_approval", return_value=False):
 +        assert await runner._hm_worded_approval_reply(_make_event(typed), "key") is None
 +    assert seen == [command]
+diff --git a/tests/hermes_cli/test_at_context_completion_filter.py b/tests/hermes_cli/test_at_context_completion_filter.py
+index 1ba0bfe..c88d868 100644
+--- a/tests/hermes_cli/test_at_context_completion_filter.py
++++ b/tests/hermes_cli/test_at_context_completion_filter.py
+@@ -52,3 +52,20 @@ def test_at_file_bare_without_colon_lists_files(tmp_path, monkeypatch):
+ 
+     assert any(t == "@file:readme.md" for t in texts), texts
+     assert not any(t == "@file:src/" for t in texts)
++
++
++def test_a_name_with_spaces_can_be_read_back_whole(tmp_path, monkeypatch):
++    """The list wrote ``@file:my notes.txt``, and the message then looked for a file called ``my``."""
++    from agent.context_references import parse_context_references
++
++    monkeypatch.chdir(tmp_path)
++    (tmp_path / "My Papers").mkdir()
++    (tmp_path / "my notes.txt").write_text("x")
++    for word, name in (("@file:my", "my notes.txt"), ("@folder:My", "My Papers/")):
++        text = next(t for t, _ in _run_again(word) if "ot" in t or "apers" in t)
++        assert [ref.target.rstrip("/") for ref in parse_context_references(f"see {text} please")] == [name.rstrip("/")], text
++
++
++def _run_again(word: str) -> list[tuple[str, str]]:
++    completer = SlashCommandCompleter.__new__(SlashCommandCompleter)
++    return [(c.text, c.display_meta) for c in completer._context_completions(word)]
 diff --git a/tests/hermes_cli/test_cli_escape_question.py b/tests/hermes_cli/test_cli_escape_question.py
 new file mode 100644
 index 0000000..ab07098
@@ -15985,6 +16049,41 @@ index 0000000..8474354
 +  statusAfterQuestion()
 +  expect(getUiState().status).toBe(status)
 +})
+diff --git a/ui-tui/src/__tests__/useCompletion.test.ts b/ui-tui/src/__tests__/useCompletion.test.ts
+index b623142..1bd7cf7 100644
+--- a/ui-tui/src/__tests__/useCompletion.test.ts
++++ b/ui-tui/src/__tests__/useCompletion.test.ts
+@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
+ 
+ import { setSlashCatalog } from '../app/slashCatalog.js'
+ import { patchUiState, resetUiState } from '../app/uiStore.js'
+-import { completionRequestForInput, offeredSlashCompletions } from '../hooks/useCompletion.js'
++import { completionRequestForInput, offeredSlashCompletions, quotedReference } from '../hooks/useCompletion.js'
+ 
+ // What `complete.slash` (the classic CLI's completer) returns for `/`, trimmed, with the catalog's
+ // `slash_exec` for each registry name (tui_gateway/command_discovery.py).
+@@ -122,6 +122,21 @@ describe('completionRequestForInput', () => {
+     })
+   })
+ 
++  it('puts a name with spaces in quotes and opens a folder that has some', () => {
++    const inserted = (text: string) => quotedReference({ display: text, text }).text
++
++    expect(inserted('@file:My Papers/budget 2026.txt')).toBe('@file:`My Papers/budget 2026.txt`')
++    expect(inserted('@folder:My Papers/')).toBe('@folder:`My Papers/`')
++    expect(inserted('@file:a `b` (1).md')).toBe('@file:"a `b` (1).md"')
++    expect(inserted('@file:src/app.py')).toBe('@file:src/app.py')
++    expect(inserted('@diff')).toBe('@diff')
++
++    expect(completionRequestForInput('see @folder:`My Papers/`')).toMatchObject({ params: { word: '@My Papers/' }, replaceFrom: 4 })
++    expect(completionRequestForInput('@file:"My Pap')).toMatchObject({ params: { word: '@My Pap' }, replaceFrom: 0 })
++    expect(completionRequestForInput('@file:`My Papers/budget 2026.txt`')).toBeNull()
++    expect(completionRequestForInput('@file:`My Papers/budget 2026.txt` and then')).toBeNull()
++  })
++
+   it('leaves plain text alone', () => {
+     expect(completionRequestForInput('hello there')).toBeNull()
+   })
 diff --git a/ui-tui/src/app/createGatewayEventHandler.ts b/ui-tui/src/app/createGatewayEventHandler.ts
 index 16b0730..92d9f41 100644
 --- a/ui-tui/src/app/createGatewayEventHandler.ts
@@ -16150,7 +16249,7 @@ index 6645ecb..c8a62cb 100644
 +/** The status line once a question is answered or cancelled. A command can ask too (`/skills save`): then no turn goes on. */
 +export const statusAfterQuestion = () => patchUiState({ status: getUiState().busy ? 'running…' : 'ready' })
 diff --git a/ui-tui/src/app/useMainApp.ts b/ui-tui/src/app/useMainApp.ts
-index bd3f77c..534b10b 100644
+index bd3f77c..763c91b 100644
 --- a/ui-tui/src/app/useMainApp.ts
 +++ b/ui-tui/src/app/useMainApp.ts
 @@ -69,7 +69,7 @@ import { setSlashCatalog, useSlashCatalog } from './slashCatalog.js'
@@ -16158,7 +16257,7 @@ index bd3f77c..534b10b 100644
  import { turnController } from './turnController.js'
  import { patchTurnState, useTurnSelector } from './turnStore.js'
 -import { $uiState, getUiState, patchUiState } from './uiStore.js'
-+import { getUiState, patchUiState, statusAfterQuestion, $uiState } from './uiStore.js'
++import { $uiState, getUiState, patchUiState, statusAfterQuestion } from './uiStore.js'
  import { useApprovalAnswers } from './useApprovalAnswers.js'
  import { useBatteryPoll } from './useBatteryPoll.js'
  import { useComposerState } from './useComposerState.js'
@@ -16222,15 +16321,27 @@ index fc23adb..9ff63bc 100644
          : 'dim'
  
 diff --git a/ui-tui/src/hooks/useCompletion.ts b/ui-tui/src/hooks/useCompletion.ts
-index 3cbd67d..f8315b1 100644
+index 3cbd67d..98fe233 100644
 --- a/ui-tui/src/hooks/useCompletion.ts
 +++ b/ui-tui/src/hooks/useCompletion.ts
-@@ -67,6 +67,12 @@ function runnableArgCompletions(
+@@ -67,6 +67,24 @@ function runnableArgCompletions(
  
  const TAB_PATH_RE = /((?:["']?(?:[A-Za-z]:[\\/]|\.{1,2}\/|~\/|\/|@|[^"'`\s]+\/))[^\s]*)$/
  
 +/** A command's argument that is plainly a file: `/read @doc`, `/read ./notes`, `/read ~/a`, `/read /srv/a`. */
 +const COMMAND_PATH_ARG_RE = /\s(@\S*|(?:\.{1,2}|~)\/\S*|\/[^\s/]+\/\S*)$/
++
++/** A name in quotes that is still being typed, or a finished folder, whose content comes next. */
++const QUOTED_REF_RE = /(?:^|\s)(@(?:file|folder):([`"'])([^`"'\n]*\/\2|[^`"'\n]*))$/
++
++/** `@file:my notes.txt` would be read back as `@file:my`, so such a name goes in quotes, the way the
++ *  desktop's `formatRefValue` writes it. */
++export function quotedReference(item: CompletionItem): CompletionItem {
++  const [, kind, value = ''] = item.text.match(/^(@(?:file|folder):)(.*)$/) ?? []
++  const quote = /[\s()[\]{}<>"'`]/.test(value) ? ['`', '"', "'"].find(mark => !value.includes(mark)) : undefined
++
++  return quote ? { ...item, text: `${kind}${quote}${value}${quote}` } : item
++}
 +
 +/** A lone `/` behind a quote or bracket. Listing the machine's root there is never what was meant. */
 +const LONE_SLASH_RE = /^["'([{<]*\/$/
@@ -16238,17 +16349,18 @@ index 3cbd67d..f8315b1 100644
  export function completionRequestForInput(
    input: string
  ):
-@@ -74,7 +80,8 @@ export function completionRequestForInput(
+@@ -74,7 +92,9 @@ export function completionRequestForInput(
    | { method: 'complete.slash'; params: { text: string }; replaceFrom: number; skillsOnly?: boolean }
    | null {
    const isSlashCommand = looksLikeSlashCommand(input)
 -  const pathWord = isSlashCommand ? null : (input.match(TAB_PATH_RE)?.[1] ?? null)
-+  const typedPath = input.match(isSlashCommand ? COMMAND_PATH_ARG_RE : TAB_PATH_RE)?.[1] ?? null
++  const quoted = input.match(QUOTED_REF_RE)
++  const typedPath = quoted?.[1] ?? input.match(isSlashCommand ? COMMAND_PATH_ARG_RE : TAB_PATH_RE)?.[1] ?? null
 +  const pathWord = typedPath && !LONE_SLASH_RE.test(typedPath) ? typedPath : null
  
    // `/model` uses the two-step ModelPicker (real curated IDs).
    // Slash completion here only showed short aliases + vendor/family meta.
-@@ -100,7 +107,7 @@ export function completionRequestForInput(
+@@ -100,7 +120,7 @@ export function completionRequestForInput(
      }
    }
  
@@ -16257,6 +16369,24 @@ index 3cbd67d..f8315b1 100644
      return { method: 'complete.slash', params: { text: input }, replaceFrom: 1 }
    }
  
+@@ -114,7 +134,7 @@ export function completionRequestForInput(
+ 
+   return {
+     method: 'complete.path',
+-    params: { word: pathWord, ...(cwd ? { cwd } : {}), ...(sid ? { session_id: sid } : {}) },
++    params: { word: quoted ? `@${quoted[3]?.replace(/[`"']$/, '')}` : pathWord, ...(cwd ? { cwd } : {}), ...(sid ? { session_id: sid } : {}) },
+     replaceFrom: input.length - pathWord.length
+   }
+ }
+@@ -176,7 +196,7 @@ export function useCompletion(input: string, blocked: boolean, gw: GatewayClient
+           const fetched =
+             request.method === 'complete.slash'
+               ? mergeWidgetAppItems(input, offeredSlashCompletions(input, r?.items ?? [], Boolean(gw.isCanonical)))
+-              : (r?.items ?? [])
++              : (r?.items ?? []).map(quotedReference)
+ 
+           // Mid-message offers SKILLS only. A built-in like `/model` or `/new`
+           // acts on the app, so it's meaningless as a reference inside prose —
 diff --git a/ui-tui/src/i18n/en/canonical.ts b/ui-tui/src/i18n/en/canonical.ts
 index c4c7fea..8527473 100644
 --- a/ui-tui/src/i18n/en/canonical.ts

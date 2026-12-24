@@ -4,7 +4,7 @@
 
 Typed in the chat. A bare `/` lists the commands used most, and your most-used skills. Typing on searches all of them, so `/pl` finds `/plan` and `/playwright`. `/help` lists everything. Which commands the bare `/` shows is [`display.slash_menu`](settings.md#always).
 
-`@` lists the files and folders of the folder you started in; typing on searches them.
+`@` lists the files and folders of the folder you started in; typing on searches them. A name with spaces is put in quotes for you: ``@file:`My Papers/budget.txt` ``.
 
 When the selected model cannot call tools or read images, the commands that need it are left out and the model is not offered those tools.
 
