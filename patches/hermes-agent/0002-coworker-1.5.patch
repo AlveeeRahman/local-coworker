@@ -6226,6 +6226,40 @@ index f42773d..e2b9dc3 100644
                      else command_catalog(scope=scope))
  
      return await asyncio.to_thread(discover)
+diff --git a/gateway/session_mutation_compress.py b/gateway/session_mutation_compress.py
+index 48553e4..c51a531 100644
+--- a/gateway/session_mutation_compress.py
++++ b/gateway/session_mutation_compress.py
+@@ -53,7 +53,7 @@ async def prepare_compress(authority, live, payload, prepared):
+     from gateway.session_policy import restore_policy, policy_scope
+     from agent.context_compressor import ContextCompressor
+     from agent.agent_init import _parse_config_int
+-    from agent.model_metadata import estimate_request_tokens_rough
++    from agent.model_metadata import estimate_messages_tokens_rough, estimate_request_tokens_rough
+     from hermes_cli.partial_compress import (
+         rejoin_compressed_head_and_tail, split_history_for_partial_compress, summarize_compress_preview)
+     from utils import is_truthy_value
+@@ -111,7 +111,11 @@ async def prepare_compress(authority, live, payload, prepared):
+                                                focus_topic=request.focus_topic, memory_context=memory_context)
+             if not any(m.get('_compressed_summary') for m in compressed):
+                 return None, compressor
+-            return rejoin_compressed_head_and_tail(compressed, tail), compressor
++            compressed = rejoin_compressed_head_and_tail(compressed, tail)
++            if estimate_messages_tokens_rough(compressed) > estimate_messages_tokens_rough(messages):
++                compressor._last_compress_refused_would_grow = True  # read by the /compress report
++                return None, compressor
++            return compressed, compressor
+     compressed, compressor = await asyncio.to_thread(summarize)
+     owner.context_compressor = compressor
+     owner.owned = resident is None and not isinstance(compressor, ContextCompressor)
+@@ -129,7 +133,6 @@ async def prepare_compress(authority, live, payload, prepared):
+             messages, messages, tokens, tokens, compression_state=compressor)}
+     summary = summarize_manual_compression(messages, compressed, estimate_request_tokens_rough(messages),
+                                            estimate_request_tokens_rough(compressed), compression_state=compressor)
+-    from agent.model_metadata import estimate_messages_tokens_rough
+     hook = None if policy.safe_mode else {  # same rough basis as the agent path's compaction record
+         'before_tokens': estimate_messages_tokens_rough(messages),
+         'after_tokens': estimate_messages_tokens_rough(compressed), 'messages_removed': len(messages) - len(compressed)}
 diff --git a/gateway/slash_commands.py b/gateway/slash_commands.py
 index 815b8b8..79172aa 100644
 --- a/gateway/slash_commands.py
@@ -12232,6 +12266,100 @@ index 0c50385..440ca02 100644
  
  
  @pytest.mark.parametrize('subsystem', ['memory', 'skills'])
+diff --git a/tests/gateway/test_session_mutation_compress_would_grow.py b/tests/gateway/test_session_mutation_compress_would_grow.py
+new file mode 100644
+index 0000000..381862f
+--- /dev/null
++++ b/tests/gateway/test_session_mutation_compress_would_grow.py
+@@ -0,0 +1,88 @@
++"""``/compress`` on the built-in engine keeps a short chat when its summary is larger than what it replaces."""
++import asyncio
++from http.server import ThreadingHTTPServer
++import json
++from pathlib import Path
++import re
++import threading
++
++import pytest
++from tests.gateway.fixtures.local_recovery_probe import child_env, daemon, rpc, websocket
++from tests.gateway.test_session_mutation_compress import SummaryModel
++
++
++class LongSummary(SummaryModel):
++    """Short answers in a small chat, long ones in a big one, and a summary of about 2,000 tokens for both."""
++    def do_POST(self):
++        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
++        summary = any('You are a summarization agent creating a context checkpoint.' in str(m.get('content', ''))
++                      for m in body.get('messages', []))
++        # Varied words: Hermes cuts a reply that repeats itself, and the long chat would not be long.
++        reply = 'REPLY ' + ' '.join(f'fact{n * 7919 % 100003}' for n in range(self.server.words))
++        text = 'SUMMARY_RETAINED_FACTS ' + 'detail ' * 1100 if summary else reply
++        message = {'role': 'assistant', 'content': text}
++        payload, kind = json.dumps({'id': 'f', 'choices': [{'index': 0, 'message': message, 'finish_reason': 'stop'}],
++                                    'usage': {'prompt_tokens': 10, 'completion_tokens': 10, 'total_tokens': 20}}), 'application/json'
++        if body.get('stream'):
++            payload, kind = 'data: ' + json.dumps({'id': 'f', 'choices': [{'index': 0, 'delta': message, 'finish_reason': 'stop'}]}) + '\n\ndata: [DONE]\n\n', 'text/event-stream'
++        self.send_response(200)
++        self.send_header('Content-Type', kind)
++        self.send_header('Content-Length', str(len(payload.encode())))
++        self.end_headers()
++        self.wfile.write(payload.encode())
++
++
++@pytest.mark.parametrize(('words', 'refused'), [(5, True), (4000, False)])
++def test_a_summary_larger_than_the_chat_is_refused(tmp_path, words, refused):
++    home, user = tmp_path / 'state', tmp_path / 'user'
++    home.mkdir(mode=0o700)
++    user.mkdir()
++    peer = ThreadingHTTPServer(('127.0.0.1', 0), LongSummary)
++    peer.words = words
++    threading.Thread(target=peer.serve_forever, daemon=True).start()
++    url = f'http://127.0.0.1:{peer.server_port}/v1'
++    (home / 'config.yaml').write_text(json.dumps({
++        'gateway': {'multiplex_profiles': False, 'managed_workers': False},
++        'model': {'provider': 'custom', 'default': 'original', 'base_url': url},
++        'auxiliary': {'title_generation': {'enabled': False}, 'compression': {'provider': 'custom', 'model': 'summary', 'base_url': url}},
++        'platform_toolsets': {'cli': []}, 'compression': {'protect_first_n': 1, 'protect_last_n': 2}}))
++    (home / 'models_dev_cache.json').write_text(json.dumps({'custom': {'id': 'custom', 'models': {
++        n: {'id': n, 'name': n, 'limit': {'context': 1000000, 'output': 4000}} for n in ('original', 'summary')}}}))
++    root = Path(__file__).resolve().parents[2]
++    env = child_env()
++    env.update(HOME=str(user), USERPROFILE=str(user), HERMES_HOME=str(home), PYTHONPATH=str(root),
++               OPENAI_API_KEY='loopback-only', OPENAI_BASE_URL=url, PYTHONUNBUFFERED='1')
++
++    async def run(desc):
++        async with websocket(home, desc) as ws:
++            async def call(method, **params):
++                response = await rpc(ws, method, **params)
++                assert 'result' in response, response
++                return response['result']
++            sid = (await call('session.create', source='cli', request_id='owner', toolsets=[], model='original',
++                              provider='custom', base_url=url))['session_id']
++            for i in range(6):
++                await call('prompt.submit', session_id=sid, input_id=f't{i}', text=f'HISTORY_{i}')
++                async def answered():
++                    state = await call('session.resume', session_id=sid)
++                    return len([m for m in state['messages'] if m.get('role') == 'assistant']) > i and state
++                for _ in range(300):
++                    before = await answered()
++                    if before:
++                        break
++                    await asyncio.sleep(0.1)
++            await asyncio.sleep(0.5)
++            before = await call('session.resume', session_id=sid)
++            result = await call('session.mutate', session_id=sid, request_id='compress', operation='compress', payload={},
++                                expected_revision=before['revision'], expected_generation=before['execution_generation'])
++            after = await call('session.resume', session_id=sid)
++            report = result['summary']
++            assert bool(report.get('refused_would_grow')) is refused
++            assert (after['messages'] == before['messages']) is refused
++            sizes = [int(n.replace(',', '')) for n in re.findall(r'~([\d,]+)', report['token_line'])]
++            assert len(sizes) == 1 if refused else sizes[1] < sizes[0]
++    try:
++        with daemon(root, home, env, barrier=False) as (_, desc):
++            asyncio.run(run(desc))
++    finally:
++        peer.shutdown()
 diff --git a/tests/gateway/test_session_subagent_live.py b/tests/gateway/test_session_subagent_live.py
 index ea22d05..a48f1c7 100644
 --- a/tests/gateway/test_session_subagent_live.py

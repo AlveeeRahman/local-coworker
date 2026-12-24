@@ -11,7 +11,7 @@ When the selected model cannot call tools or read images, the commands that need
 | Command | Does |
 |---|---|
 | `/model` | Switch between models. On one GPU, one local model is loaded at a time, so switching loads the new one |
-| `/compact` | Shorten the conversation now. `/compact here 3` keeps the last three turns as they are; `--preview` only shows what would happen. Hermes's own name for it is `/compress` |
+| `/compact` | Shorten the conversation now. `/compact here 3` keeps the last three turns as they are; `--preview` only shows what would happen. A chat too short to get smaller stays as it is, and the answer says so. Hermes's own name for it is `/compress` |
 | `/context` | How full the context window is, and with what |
 | `/brain`, `/vault`, `/obsidian` | Your notes: continue the last chat, save, search, open. See [Project memory](../guides/project-memory.md#in-the-chat) |
 | `/read FILE [question]` | Read a PDF, PNG or JPEG with GLM-OCR on the graphics card, then answer the question or sum it up. `--pages 3-7,12` reads some pages; `--as table` or `--as formula` reads a picture that is only that. The text is kept in `workspace/documents/` |
