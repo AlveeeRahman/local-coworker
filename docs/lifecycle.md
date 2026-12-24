@@ -28,7 +28,7 @@ curl -fsSL .../get.sh | bash -s -- --yes          # ask nothing, take every defa
 | Variable | Effect |
 |---|---|
 | `LOCAL_COWORKER_VERSION=1.0.0` | Install that version instead of the one the script was released with |
-| `LOCAL_COWORKER_HOME=/some/folder` | Keep the kit there instead of `~/.local/share/local-coworker` |
+| `LOCAL_COWORKER_HOME=/some/folder` | Keep Local Coworker there instead of `~/.local/share/local-coworker` |
 | `LOCAL_COWORKER_NO_RUN=1` | Download, check and unpack, but do not start the installer |
 | `LOCAL_COWORKER_REQUIRE_PROVENANCE=1` | Stop unless `gh` verified the build provenance |
 | `LOCAL_COWORKER_RELEASES=https://...` | Download from a mirror with the same layout as GitHub's releases |
@@ -50,44 +50,47 @@ What this does not cover: `get.sh` itself arrives over HTTPS from GitHub and is 
 
 ## Installing from source
 
-For contributors, or to run an unreleased commit: get the repository with git and run `./install.sh` in it. A kit installed this way is updated with `git pull`, then `kit refresh`.
+For contributors, or to run an unreleased commit: get the repository with git and run `./install.sh` in it. A copy installed this way is updated with `git pull`, then `local-coworker refresh`.
 
 ## Updating
 
 ```bash
-kit update --check     # is there a newer release?
-kit update             # replace the kit, then bring the install in line with it
+local-coworker update --check     # is there a newer release?
+local-coworker update             # replace Local Coworker, then bring the install in line with it
 ```
 
-`kit update` downloads the newest release, checks it against that release's `SHA256SUMS` (and its provenance when `gh` can), unpacks it beside the current one, makes sure it starts, switches to it, and runs `kit refresh`.
+`local-coworker update` downloads the newest release, checks it against that release's `SHA256SUMS` (and its provenance when `gh` can), unpacks it beside the current one, makes sure it starts, switches to it, and runs `local-coworker refresh`.
 
-`kit refresh` applies the new kit's pins to your install: Hermes is moved to the pinned commit and patched, the kit's launchers, plugins and skills are copied again, and the add-ons, skill packs and trace-log settings you had are refreshed. Anything that takes a build or a large download is named and left to you: a changed engine pin (`kit add engine --rebuild`), a changed DeskDive pin (`kit add desktop --rebuild`), and model files, which are never replaced.
+`local-coworker refresh` applies the new version's pins to your install. It makes a backup first, and goes back to it by itself when a step or a check fails: see [How Hermes is updated](about/hermes-updates.md). Hermes is moved to the pinned commit and patched, Local Coworker's launchers, plugins and skills are copied again, and the browser and desktop settings, add-ons, skill packs and trace-log settings you had are refreshed. A skill of Local Coworker that you or the agent changed is kept, with Local Coworker's version beside it as `SKILL.md.new`. Worker routes you named yourself stay. DeskDive is built again when its version or one of its patches changed, in a few minutes. Anything that takes a longer build or a large download is named and left to you: a changed engine pin (`local-coworker add engine --rebuild`), and model files, which are never replaced.
 
-Nothing checks for updates in the background. You are on a version until you run `kit update`.
+Nothing checks for updates in the background. You are on a version until you run `local-coworker update`.
 
-The previous version stays in `~/.local/share/local-coworker/versions/`. To go back, point `current` at it:
+To undo an update:
 
 ```bash
-ln -sfn versions/1.0.0 ~/.local/share/local-coworker/current && kit refresh
+local-coworker rollback --list    # the backups, newest first
+local-coworker rollback           # back to how it was before the last update
 ```
 
-Hermes has its own `hermes update`. It moves Hermes past the version this kit was tested with; `kit repin` moves it back.
+This brings back Hermes, the settings, skills and plugins, and the Local Coworker version you had (for a backup made by 1.0.x, which did not note it: the newest one before this), as long as it is still in `~/.local/share/local-coworker/versions/`. Models and notes are not touched by an update, so they stay as they are.
+
+Hermes does not update itself here: `hermes update` refuses and names `local-coworker update`. Security fixes in Hermes arrive as Local Coworker releases.
 
 ## Removing
 
 ```bash
-kit uninstall --dry-run    # what would be removed
-kit uninstall              # remove the program, keep what you made
-kit uninstall --purge      # delete the whole install folder
-kit uninstall --kit        # also delete the kit itself (~/.local/share/local-coworker)
+local-coworker uninstall --dry-run    # what would be removed
+local-coworker uninstall              # remove the program, keep what you made
+local-coworker uninstall --purge      # delete the whole install folder
+local-coworker uninstall --program    # also delete the program itself (~/.local/share/local-coworker)
 ```
 
-`kit uninstall` first stops the agent's background process and removes its login service if there is one. Then it removes:
+`local-coworker uninstall` first stops the agent's background process and removes its login service if there is one. Then it removes:
 
-- the program: Hermes, the engine, tools, caches, logs, the launchers, and the model files this kit downloaded;
-- the commands in `~/.local/bin` that point at this install (`coworker`, `hermes-coworker`, `hermes-loop`, `hermes-brain`). A command that points somewhere else is left alone. The `kit` command stays, so you can install again; it goes with `--kit`.
+- the program: Hermes, the engine, tools, caches, logs, the launchers, and the model files Local Coworker downloaded;
+- the commands in `~/.local/bin` that point at this install (`hermes-loop`, `hermes-brain`). A command that points somewhere else is left alone. `local-coworker` stays, so you can install again; it goes with `--program`.
 
-It keeps, in the install folder: your notes (`ObsidianVault`), keys (`.env`), settings (`config.yaml`, `SOUL.md`), chat history, skills and plugins, the voice you recorded for spoken replies (`models/speech/voices`), and any model file you put there yourself. Install into the same folder again and they are picked up.
+It keeps, in the install folder: your notes (`ObsidianVault`), keys (`.env`), settings (`config.yaml`, `SOUL.md`), chat history, skills and plugins, Raven's chats and settings (`raven/`), the voice you recorded for spoken replies (`models/speech/voices`), and any model file you put there yourself. Install into the same folder again and they are picked up.
 
 `--purge` deletes the folder with all of that in it. It asks first, and `--yes` is needed to do it without a terminal.
 

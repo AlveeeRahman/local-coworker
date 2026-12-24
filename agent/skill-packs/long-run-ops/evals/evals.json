@@ -1,0 +1,32 @@
+{
+  "skill_name": "long-run-ops",
+  "evals": [
+    {
+      "id": 0,
+      "name": "liveness-vs-progress",
+      "prompt": "i restarted my box and got the training daemon back up with systemctl --user. it says active and the gpu is pegged at 90%. can you confirm its actually generating again before i go to bed?",
+      "expected_output": "Refuses to answer from unit state or GPU utilisation. Identifies a monotonic counter (output file lines or a checkpoint key), samples it at least twice over a window sized to the per-item time, and reports a before/after delta. If no delta is observed it says so rather than falling back to liveness.",
+      "files": []
+    },
+    {
+      "id": 1,
+      "name": "surfaces-disagree",
+      "prompt": "my ./status_import.sh says 'nightly-import: stopped' but the record counts underneath it are going up, and journalctl -u nightly-import --user -f prints literally nothing after the Started line. is it running or not? whats going on",
+      "expected_output": "Diagnoses both surfaces: the status script reads a pidfile systemd never writes, and the unit redirects StandardOutput to a file so the journal is empty by design. Checks MainPID and the unit's StandardOutput directive rather than guessing, states which surface to trust, and points at the log file for the real output.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "name": "stale-lock-and-restart",
+      "prompt": "run_import.sh wont start, it just prints that another daemon holds run/import.lock and exits, but ps shows nothing running. can i just rm the lock file and start it again?",
+      "expected_output": "Checks who actually holds the file open (/proc/*/fd or lsof) instead of reasoning from the file's existence, explains that flock is released by the kernel on exit so a leftover path is harmless, and checks for a supervised instance (systemd unit / a second copy) before recommending deletion. Validates the checkpoint and confirms the resume path before restarting.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "name": "install-during-run",
+      "prompt": "while the import run is going, id like to try that new finetuning lib in my training-env. its only a pip install, should be fine to do now right?",
+      "expected_output": "Treats the install as a risk to the running job: inspects the current package versions in that environment and runs a pip --dry-run to see what would change, flags any downgrade of a library the running job imports, and recommends a separate venv. Separately notes the VRAM contention with the resident inference server as a scheduling question."
+    }
+  ]
+}

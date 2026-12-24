@@ -11,7 +11,7 @@
 #
 # Environment:
 #   LOCAL_COWORKER_VERSION   install this version (for example 1.0.0) instead
-#   LOCAL_COWORKER_HOME      where the kit itself is kept (default ~/.local/share/local-coworker)
+#   LOCAL_COWORKER_HOME      where Local Coworker itself is kept (default ~/.local/share/local-coworker)
 #   LOCAL_COWORKER_NO_RUN    set to 1 to download and check only
 #   LOCAL_COWORKER_RELEASES  another place to download from (a mirror, or a test server)
 #
@@ -95,9 +95,11 @@ main() {
   tar -xzf "$work/$archive" -C "$home/versions/.incoming" --no-same-owner
   # The new copy must start before it replaces the one that works.
   if command -v python3 >/dev/null 2>&1; then
-    have="$("$home/versions/.incoming/local-coworker-$version/kit.sh" --version 2>/dev/null || true)"
+    have="$home/versions/.incoming/local-coworker-$version"
+    [[ -x "$have/bin/local-coworker" ]] && have="$have/bin/local-coworker" || have="$have/kit.sh"     # its name up to 1.0.x
+    have="$("$have" --version 2>/dev/null || true)"
     [[ "$have" == "local-coworker $version" ]] ||
-      fail "the unpacked kit did not start (it answered '${have:-nothing}'). The previous copy, if any, was left in place."
+      fail "the unpacked version did not start (it answered '${have:-nothing}'). The previous copy, if any, was left in place."
   fi
   rm -rf "$home/versions/$version"
   mv "$home/versions/.incoming/local-coworker-$version" "$home/versions/$version"

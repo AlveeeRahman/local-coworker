@@ -1,0 +1,24 @@
+{
+  "verdict": "progressing",
+  "label": "sample-job",
+  "metric": "output of: cat state/counter",
+  "first": 100,
+  "last": 107,
+  "delta": 7,
+  "elapsed_seconds": 6.0,
+  "per_hour": 4199.51,
+  "samples": [
+    {
+      "t": 1787259290.512,
+      "value": 100
+    },
+    {
+      "t": 1787259296.513,
+      "value": 107
+    }
+  ],
+  "total": 5000,
+  "remaining": 4893,
+  "eta_hours": 1.2,
+  "warnings": []
+}

@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Start DeskDive for this Hermes install.
+#
+#   deskdive-local mcp                  # MCP server. Hermes starts this and drives it.
+#   deskdive-local                      # DeskDive's own typed session, local model as brain
+#   deskdive-local run --prompt "..."   # the same, starting with one command
+#   DESKDIVE_MODEL=Qwen4-35B-A3B-UD-IQ4_XS deskdive-local
+#
+# DeskDive on its own expects a DeepSeek or Gemini key. Without one, every typed
+# command ends in "Model unavailable ... Paused". For `run`, this wrapper points
+# DeskDive at the managed local router instead, so no cloud key is needed. That
+# mode is experimental: prefer asking Hermes, which finished the same task.
+set -euo pipefail
+
+# Its own install, whatever HERMES_HOME says: that may name another one.
+home="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+bin="$home/tools/deskdive/deskdive"
+state="$home/runtimes/llamacpp/server.json"
+key_file="$home/runtimes/llamacpp/.api_key"
+
+# Without a graphical session DeskDive still starts, and says so when a tool is called.
+# shellcheck source=/dev/null
+source "$home/bin/session-display.sh"
+find_session_display || true
+
+# DeskDive brings a window to the front with wmctrl, which its own doctor does
+# not check for. Use the system copy when there is one, else the bundled copy.
+if ! command -v wmctrl >/dev/null 2>&1 && [[ -x "$home/tools/wmctrl/wmctrl" ]]; then
+  export PATH="$home/tools/wmctrl:$PATH"
+fi
+
+if (( $# == 0 )); then
+  set -- run --text-only
+fi
+subcommand="$1"
+shift
+
+case "$subcommand" in
+  run|mcp|bench) ;;
+  *) exec "$bin" "$subcommand" "$@" ;;
+esac
+
+# As an MCP server, DeskDive takes its instructions from Hermes and needs no
+# model of its own. Its on-screen text box stays unconnected on purpose: in a
+# measured run the local model, working from DeskDive's built-in prompt, misclicked
+# for 14 minutes without finishing a task that Hermes finished in 5.
+if [[ "$subcommand" == mcp ]]; then
+  # The bar hands typed commands to Hermes. DeskDive's own brain stays closed.
+  export DESKDIVE_HUD_HANDOFF=1
+  # Show the bar only while a desktop task is in use: it appears with the first
+  # desktop tool call and goes away on Stop. Older builds have no --hud option.
+  if "$bin" mcp --help 2>/dev/null | grep -qE -- '--hud( |$)'; then
+    exec "$bin" mcp --hud auto "$@"
+  fi
+  exec "$bin" mcp "$@"
+fi
+
+# The state file names the router's address and process.
+endpoint=""
+if [[ -r "$state" ]]; then
+  router_pid="$(sed -n 's/.*"pid": *\([0-9]*\).*/\1/p' "$state" | head -n 1)"
+  if [[ -n "$router_pid" ]] && kill -0 "$router_pid" 2>/dev/null; then
+    endpoint="$(sed -n 's/.*"base_url": *"\([^"]*\)".*/\1/p' "$state")"
+  fi
+fi
+if [[ -z "$endpoint" || ! -r "$key_file" ]]; then
+  echo "The local model server is not running. Start Hermes first (hermes-coworker), then retry." >&2
+  exit 1
+fi
+
+model="${DESKDIVE_MODEL:-$(sed -n 's/^ *default: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' "$home/config.yaml" | head -n 1)}"
+if [[ -z "$model" ]]; then
+  echo "No model.default in $home/config.yaml. Set DESKDIVE_MODEL to a model that reads images." >&2
+  exit 1
+fi
+
+config_dir="$home/runtimes/deskdive"
+mkdir -p "$config_dir"
+config="$config_dir/local.toml"
+cat > "$config" <<EOF
+# Written by bin/deskdive-local on each start. Do not edit: the port changes.
+[routing]
+speech = "disabled"
+brain = "local"
+motor = "direct"
+verify = "os"
+
+[profiles.local]
+adapter = "openai-compat"
+model = "$model"
+endpoint = "$endpoint"
+api_key_env = "DESKDIVE_LOCAL_KEY"
+EOF
+
+DESKDIVE_LOCAL_KEY="$(<"$key_file")"
+export DESKDIVE_LOCAL_KEY
+# DeskDive stops a command after 60 seconds by default, which a local model
+# cannot meet on a multi-step task. Needs the patched build in tools/deskdive.
+export DESKDIVE_MODEL_TIMEOUT_SECS="${DESKDIVE_MODEL_TIMEOUT_SECS:-900}"
+exec "$bin" "$subcommand" --config "$config" "$@"

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Start the Playwright browser tools for this install.
+#
+#   playwright-local --executable-path /path/to/browser ...
+#
+# The browser opens on the user's screen when there is one, so they can watch, and so that sites
+# which turn away hidden browsers work. Without a graphical session, or with PLAYWRIGHT_HIDDEN=1
+# (in the install's .env, or `hidden` in tools/playwright-mcp/mode), it runs hidden.
+set -euo pipefail
+
+# Its own install, whatever HERMES_HOME says: that may name another one.
+home="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+# shellcheck source=/dev/null
+source "$home/bin/session-display.sh"
+cli="$home/tools/playwright-mcp/node_modules/@playwright/mcp/cli.js"
+node="${PLAYWRIGHT_NODE:-}"
+if [[ -z "$node" ]]; then
+  for node in "$home"/tools/node-*/bin/node; do [[ -x "$node" ]] && break; done
+  [[ -x "$node" ]] || node=node
+fi
+
+mode="$(cat "$home/tools/playwright-mcp/mode" 2>/dev/null || true)"
+if [[ "${PLAYWRIGHT_HIDDEN:-}" == 1 || "$mode" == hidden ]] || ! find_session_display; then
+  set -- --headless "$@"
+fi
+exec "$node" "$cli" --isolated "$@"

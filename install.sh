@@ -25,7 +25,7 @@ main() {
     exit 1
   fi
   python=""
-  for candidate in "${KIT_PYTHON:-}" python3 python3.13 python3.12 python3.11 python3.10 python3.9; do
+  for candidate in "${LOCAL_COWORKER_PYTHON:-${LOCAL_COWORKER_PYTHON:-}}" python3 python3.13 python3.12 python3.11 python3.10 python3.9; do
     [[ -n "$candidate" ]] || continue
     if command -v "$candidate" >/dev/null 2>&1 &&
        "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' 2>/dev/null; then
@@ -43,15 +43,15 @@ main() {
       exit 1
     fi
   done
-  if [[ ! -f "$here/kit/cli.py" ]]; then
-    echo "error: run install.sh from inside the kit folder (kit/ is missing next to it)." >&2
+  if [[ ! -f "$here/src/local_coworker/cli.py" ]]; then
+    echo "error: run install.sh from inside the Local Coworker folder (src/ is missing next to it)." >&2
     exit 1
   fi
   version="$("$python" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
   echo "Local Coworker installer (Python $version)"
-  export KIT_PYTHON="$python"
+  export LOCAL_COWORKER_PYTHON="$python"
   # -I: nothing from the current folder, PYTHONPATH or the user's site-packages is importable.
-  exec "$python" -I "$here/kit/__main__.py" install "$@"
+  exec "$python" -I "$here/src/local_coworker/__main__.py" install "$@"
 }
 
 main "$@"

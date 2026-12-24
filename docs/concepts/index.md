@@ -12,13 +12,17 @@ How local-coworker works, and why it is built the way it is. Read these to under
 
     Tandem and llama.cpp, why a model bigger than the GPU can be fast, and where the time goes.
 
+-   **[What the model is told](prompt.md)**
+
+    The instructions a model reads before your first message, why they are short, and what the program enforces instead.
+
 -   **[How browser and desktop work together](../desktop-and-browser.md)**
 
-    Playwright for pages, DeskDive for the desktop, and the three DeskDive patches.
+    Playwright for pages, DeskDive for the desktop, and the four DeskDive patches.
 
 -   **[DeskDive integration](deskdive.md)**
 
-    What was broken when DeskDive is driven by a chat agent, the three patches that fix it, and the plugin and skill that make it part of Hermes.
+    What was broken when DeskDive is driven by a chat agent, the four patches that fix it, and the plugin and skill that make it part of Hermes.
 
 -   **[Security model](security.md)**
 

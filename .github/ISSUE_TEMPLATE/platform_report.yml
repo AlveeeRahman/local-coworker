@@ -16,7 +16,7 @@ body:
       options:
         - The installer refused to start
         - The dry run finished
-        - The install finished and `kit doctor` passes
+        - The install finished and `local-coworker doctor` passes
         - The install stopped part way
         - Installed, but something does not work
     validations:
@@ -25,12 +25,12 @@ body:
     id: dry
     attributes:
       label: Output of `./install.sh --dry-run`
-      description: This changes nothing and shows what the kit decided for your machine.
+      description: This changes nothing and shows what Local Coworker decided for your machine.
       render: text
   - type: textarea
     id: probe
     attributes:
-      label: Output of `./kit.sh probe --json`
+      label: Output of `bin/local-coworker hardware --json`
       render: json
   - type: textarea
     id: notes

@@ -39,9 +39,13 @@ One folder holds everything: the agent, the engine, models, memory and settings.
 
 **Images.** Downloads a projector of about 1 GB for each model that has one. Desktop control needs it.
 
+**Main model and worker.** The main model is the one you talk to. The worker runs the parts of a swarm, several at once, so it should be small. When you picked no small model, the installer offers to download one. You can also let the main model do it.
+
 **Context window.** Automatic reads each model's header, works out what one token of its cache costs, and picks the largest of 272K, 200K, 128K, 65K and 32K tokens that fits beside the model. A fixed size is given to every model, up to what each was trained for, and may not load if it does not fit. See [Context window](../guides/context-window.md).
 
-If you choose local models and none at all, the installer stops and lists three ways forward: ask `kit models llmfit` or `kit models suggest`, give a link, or choose cloud models.
+**Test.** At the end the installer can start each model at its window and check that it fits, calls tools and keeps parallel conversations apart. What does not fit is set to what does. See [Test it on your machine](../guides/context-window.md#test-it-on-your-machine).
+
+If you choose local models and none at all, the installer stops and lists three ways forward: ask `local-coworker models llmfit` or `local-coworker models suggest`, give a link, or choose cloud models.
 
 ## 4. Cloud keys
 
@@ -61,8 +65,10 @@ Keys are typed hidden, checked for their shape only, and written to `.env` in th
 | Workflow add-ons: Ponytail, Superpowers, Humanizer, Caveman | `addons` | On |
 | Skill packs | `skills` | On |
 | Extra plugins, each off until you pick it | `plugins` | Off |
-| Browse the web (Playwright, in a hidden browser) | `browser` | On |
-| Control this desktop (DeskDive) | `desktop` | Off |
+| Browse the web (Playwright) | `browser` | On |
+| See and control this screen (DeskDive) | `desktop` | On, when there is a screen and a model that reads images |
+| Read PDFs and scans (GLM-OCR, a 1.4 GB download) | `reader` | On with local models |
+| Raven, a second chat in front of Hermes (1.1 GB) | `raven` | Off |
 | Spoken replies (Qwen3-TTS by default) | `voice` | Off |
 | Voice typing | `listen` | Off |
 | Trace log: what the agent did, in a local file, never uploaded | `traces` | Off |
@@ -72,7 +78,7 @@ Desktop control is left out, with the reason, when there is no graphical session
 
 With skill packs on, a second list asks which packs (key `skill_packs`; all are ticked). With extra plugins on, another asks which plugins (key `plugin_packs`; none is ticked). Both are described in [Skills](../guides/skills.md) and [Extra plugins](../guides/plugins.md).
 
-Everything here can be added later with `kit add` and removed with `kit remove`.
+Everything here can be added later with `local-coworker add` and removed with `local-coworker remove`.
 
 ## 6. Voice
 

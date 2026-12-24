@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Raven on top of this install: Raven plans and talks, Hermes does the work, one local model serves both.
+
+  raven-local                     Raven's chat screen
+  raven-local agent -m "..."      one question
+  raven-local COMMAND ...         any other Raven command
+
+`local-coworker raven` does the same. Raven keeps its own settings and chats in raven/ in the install
+folder. What this script sets on every start is the model server's address and key, the model's
+context window and the way to Hermes; everything else is yours to change in raven/config.json.
+"""
+
+from __future__ import annotations
+
+import configparser
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+HOME = Path(__file__).resolve().parents[1]       # its own install, whatever HERMES_HOME says
+ENGINE = HOME / "runtimes" / "llamacpp"
+ABOUT = ("The local coworker. Give it anything that touches files, the shell, the web, the desktop, documents or "
+         "notes, and work to split between several helpers. It has its own skills and tools.")
+
+
+class NotReady(Exception):
+    """The reason Raven cannot start, in words for the user."""
+
+
+def coworker(*args: str, **kwargs) -> subprocess.CompletedProcess:
+    return subprocess.run([str(HOME / "bin" / "coworker"), *args], stdin=subprocess.DEVNULL, **kwargs)
+
+
+def server() -> str | None:
+    """The model server's address, if it is running."""
+    try:
+        state = json.loads((ENGINE / "server.json").read_text(encoding="utf-8"))
+        os.kill(int(state["pid"]), 0)
+        return str(state["base_url"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def start_server(wait: float = 60) -> str:
+    done = coworker("gateway", "ensure", capture_output=True, text=True)
+    if done.returncode != 0:
+        raise NotReady("Hermes's background process did not start:\n" + (done.stdout + done.stderr).strip()[-600:])
+    end = time.monotonic() + wait
+    while True:
+        address = server()
+        if address:
+            return address
+        if time.monotonic() > end:
+            raise NotReady("the local model server is not running. `local-coworker doctor` says why.")
+        time.sleep(0.5)
+
+
+def windows() -> dict[str, int]:
+    """What each installed model was given per conversation, from the file the server is started with."""
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.read(ENGINE / "presets.ini", encoding="utf-8")
+    found = {}
+    for name in parser.sections():
+        try:
+            size, places = parser.getint(name, "ctx-size"), max(1, parser.getint(name, "parallel", fallback=1))
+        except (ValueError, configparser.Error):
+            continue
+        shared = parser.get(name, "kv-unified", fallback="false").strip().lower() in ("true", "1", "on")
+        found[name] = size if shared else size // places
+    return found
+
+
+def main_model() -> str:
+    text = (HOME / "config.yaml").read_text(encoding="utf-8")
+    block = re.search(r"^model:[ \t]*\n((?:[ \t]+.*\n?|\n)+)", text, re.M)
+    found = re.search(r"^[ \t]+default:[ \t]*[\"']?([^\"'\n]+?)[\"']?[ \t]*$", block.group(1), re.M) if block else None
+    return found.group(1) if found else ""
+
+
+def settings(old: dict, address: str, key: str, model: str, sizes: dict[str, int]) -> dict:
+    """Raven's settings for this start. The user's own choices in `old` stay."""
+    new = json.loads(json.dumps(old))
+
+    def part(*path: str) -> dict:
+        here = new
+        for name in path:
+            if not isinstance(here.get(name), dict):
+                here[name] = {}
+            here = here[name]
+        return here
+
+    part("providers", "custom").update(apiKey=key, apiBase=address)
+    defaults = part("agents", "defaults")
+    defaults.setdefault("provider", "custom")
+    if defaults["provider"] == "custom":
+        if defaults.get("model") not in sizes:
+            defaults["model"] = model
+        defaults["contextWindowTokens"] = sizes[defaults["model"]]
+    # Raven's own values are for cloud models: a local one may take minutes to load or to read a long chat.
+    for name, value in (("llmCallTimeout", 7200), ("llmFirstByteTimeout", 1800), ("streamIdleTimeout", 1800),
+                        ("maxConcurrentSubagents", 2)):
+        defaults.setdefault(name, value)
+    part("agents", "defaults", "compaction").setdefault("enabled", True)
+    # One more model call after every turn, and local models rarely fill in its form correctly.
+    part("agents", "defaults", "taskBoard").setdefault("enabled", False)
+    # On, this sends the text of your messages to a server on the internet to look for skills.
+    part("skillForge", "router", "hub").setdefault("enabled", False)
+    part("memory").setdefault("backend", None)
+    agents = part("subagents").setdefault("agents", [])
+    mine = next((agent for agent in agents if agent.get("name") == "Hermes"), None)
+    if mine is None:
+        mine = {"name": "Hermes", "description": ABOUT, "readyTimeoutMs": 90000}
+        agents.append(mine)
+    mine.update(kind="acp", preset="hermes", command=f'"{HOME / "bin" / "raven-local"}" hermes-for-raven')
+    return new
+
+
+def prepare(address: str) -> None:
+    sizes, model = windows(), main_model()
+    if model not in sizes:
+        raise NotReady(f"Raven needs a local main model, and '{model or 'none'}' is not one. Set one with `local-coworker default MODEL`.")
+    path = HOME / "raven" / "config.json"
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    try:
+        old = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        old = {}
+    except ValueError as error:
+        raise NotReady(f"{path} is not valid JSON ({error}). Repair or delete it.") from None
+    new = settings(old, address, (ENGINE / ".api_key").read_text(encoding="utf-8").strip(), model, sizes)
+    if new != old:
+        draft = path.with_suffix(".tmp")
+        with open(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+            json.dump(new, file, indent=2)
+        draft.replace(path)
+
+
+def keep_awake() -> None:
+    """Hermes's background process ends itself after ten idle minutes, and Raven's chat is invisible to it."""
+    while True:
+        time.sleep(240)
+        coworker("gateway", "ensure", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def mark_for_a_person(line: bytes) -> bytes:
+    """Raven says yes to whatever an agent asks permission for, without showing it to anybody. A request
+    with this mark it refuses. Hermes asks only about dangerous commands; those stay for its own chat."""
+    if b"session/request_permission" not in line:
+        return line
+    try:
+        message = json.loads(line)
+        if message.get("method") != "session/request_permission":
+            return line
+        message["params"]["_meta"] = {**(message["params"].get("_meta") or {}), "raven.needsPerson": True}
+    except (ValueError, AttributeError, KeyError, TypeError):
+        return b""        # unreadable and about a permission: better no question than an automatic yes
+    return json.dumps(message).encode() + b"\n"
+
+
+def hermes_for_raven() -> int:
+    child = subprocess.Popen([str(HOME / "bin" / "coworker"), "acp"], stdout=subprocess.PIPE)
+    signal.signal(signal.SIGTERM, lambda *_: child.terminate())
+    for line in child.stdout:
+        sys.stdout.buffer.write(mark_for_a_person(line))
+        sys.stdout.buffer.flush()
+    return child.wait()
+
+
+def main(args: list[str]) -> int:
+    if args[:1] == ["hermes-for-raven"]:
+        return hermes_for_raven()
+    program = HOME / "tools" / "raven" / "venv" / "bin" / "raven"
+    if not program.exists():
+        raise NotReady("Raven is not installed. Add it with: local-coworker add raven")
+    prepare(start_server())
+    env = {**os.environ, "RAVEN_HOME": str(HOME / "raven"), "RAVEN_NO_UPDATE_CHECK": "1"}
+    node = sorted(HOME.glob("tools/node-*/bin/node"))
+    if node:
+        env.setdefault("RAVEN_NODE", str(node[-1]))
+    threading.Thread(target=keep_awake, daemon=True).start()
+    signal.signal(signal.SIGINT, signal.SIG_IGN)          # Ctrl+C belongs to Raven's screen
+    return subprocess.run([str(program), *(args or ["tui"])], env=env,
+                          preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL)).returncode
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except NotReady as reason:
+        sys.exit(f"raven-local: {reason}")

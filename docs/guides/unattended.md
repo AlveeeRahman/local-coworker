@@ -9,7 +9,7 @@ For scripts, provisioning, a second machine, or reinstalling the same setup.
 curl -fsSL .../get.sh | bash -s -- --yes
 ```
 
-`--yes` asks nothing and takes the default for every question: local models recommended for this machine, the Tandem engine where it can be built, the browser, memory, add-ons and all skill packs, and nothing else. Add `--root DIR` to choose the folder.
+`--yes` asks nothing and takes the default for every question: local models recommended for this machine, the Tandem engine where it can be built, the browser, the document reader, memory, add-ons and all skill packs, and nothing else. Models are not tested unless the answers file says `"test_models": true`; run `local-coworker doctor --models` afterwards. Add `--root DIR` to choose the folder.
 
 ## Give the answers in a file
 
@@ -28,20 +28,22 @@ The file names the answer to each question by its key. A question the file does 
   "model_links": [],
   "vision": true,
   "context_window": "auto",
-  "components": ["memory", "addons", "skills", "browser", "desktop", "voice", "listen"],
-  "skill_packs": ["doublecheck", "research-hound", "skill-vision", "agent-oracle", "pm-ba", "hermes-optional", "avoid-ai-writing"],
+  "components": ["memory", "addons", "skills", "browser", "desktop", "reader", "voice", "listen"],
+  "skill_packs": ["doublecheck", "research-hound", "skill-vision", "agent-oracle", "hermes-optional", "documents", "builders", "agent-engineering", "blender", "threejs", "security-review", "included"],
   "tts": "qwen3-tts",
   "asr": "nemotron",
-  "default_model": "Qwen4-35B-A3B-UD-IQ4_XS"
+  "default_model": "Qwen4-35B-A3B-UD-IQ4_XS",
+  "worker_model": "main",
+  "test_models": true
 }
 ```
 
-That is the repository's [`docs/answers.example.json`](../answers.example.json). Every key is described in the [answers file reference](../reference/answers-file.md). TOML works too, with Python 3.11 or newer: name the file `.toml`.
+That is the repository's [`examples/answers.json`](https://github.com/AlveeeRahman/local-coworker/blob/main/examples/answers.json). Every key is described in the [answers file reference](../reference/answers-file.md). TOML works too, with Python 3.11 or newer: name the file `.toml`.
 
 An answer the installer does not recognise stops the install before anything changes, naming the key and the choices it accepts.
 
 !!! warning "Keys in an answers file"
-    An answers file may hold API keys (`key_anthropic` and so on). Keep it readable only by you: `chmod 600 my-setup.json`. The installer warns if other users can read a file that holds keys. Better still, leave keys out of the file and add them afterwards with `kit add key`, which can read them from `KIT_KEY_<PROVIDER>` variables.
+    An answers file may hold API keys (`key_anthropic` and so on). Keep it readable only by you: `chmod 600 my-setup.json`. The installer warns if other users can read a file that holds keys. Better still, leave keys out of the file and add them afterwards with `local-coworker add key`, which can read them from `LOCAL_COWORKER_KEY_<PROVIDER>` variables.
 
 ## Check the plan first
 
@@ -59,7 +61,7 @@ To plan for different hardware, such as the machine you are provisioning, add `-
 ./install.sh --answers my-setup.json --models-from /data/models
 ```
 
-Model files already under that folder are linked instead of downloaded, when they match the pinned checksum (or, where none is known, the exact name and size). `kit uninstall` removes the links and leaves your files.
+Model files already under that folder are linked instead of downloaded, when they match the pinned checksum (or, where none is known, the exact name and size). `local-coworker uninstall` removes the links and leaves your files.
 
 ## Reuse prepared builds
 
@@ -77,11 +79,11 @@ For machines without the build tools, or to save the build time, the engine and 
 ## Taking over an install made by hand
 
 ```bash
-kit adopt --root ~/hermes
+local-coworker adopt --root ~/hermes
 ```
 
-Records an existing Hermes install, set up by hand, in the kit's state file, so `kit add`, `kit remove` and `kit doctor` can manage it. It prints the components and catalogue models it found. It stops if there is no Hermes install in that folder.
+Records an existing Hermes install, set up by hand, in Local Coworker's state file, so `local-coworker add`, `local-coworker remove` and `local-coworker doctor` can manage it. It prints the components and catalogue models it found. It stops if there is no Hermes install in that folder.
 
 ## More than one install
 
-Each install is its own folder. The commands in `~/.local/bin` point at the first install that made them; a later install leaves them alone unless you pass `--force-links`, and `--no-links` makes none. Every `kit` command takes `--root` to say which install it means. Without it, `kit` uses the install noted in `~/.config/local-coworker/root`.
+Each install is its own folder. `local-coworker` works on the last install made, which is noted in `~/.config/local-coworker/root`; `--root` or the variable `HERMES_HOME` picks another one. `hermes-loop` and `hermes-brain` belong to the first install that made them; a later install leaves them alone unless you pass `--force-links`, and `--no-links` makes none.

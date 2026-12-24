@@ -12,13 +12,13 @@
 #     bash /src/scripts/cuda-build-check.sh 89 PACKAGE...
 #
 # The first argument is the CUDA compute capability to compile for (89 is the
-# RTX 40 series). PACKAGE... is `kit deps --apt core` plus cmake and
+# RTX 40 series). PACKAGE... is `local-coworker dependencies --apt core` plus cmake and
 # build-essential; the CUDA toolkit comes from the image.
 set -euo pipefail
 
 if [[ "${1:-}" == "as-user" ]]; then
   arch="$2"
-  kit="$HOME/kit"
+  project="$HOME/local-coworker"
   root="$HOME/engine-check"
   echo "== toolkit"
   nvcc --version | tail -n 2
@@ -33,7 +33,7 @@ if [[ "${1:-}" == "as-user" ]]; then
   ln -sf "$stub" "$HOME/driver-stand-in/libcuda.so.1"
   echo "== build"
   LD_LIBRARY_PATH="$HOME/driver-stand-in:${LD_LIBRARY_PATH:-}" \
-    "$kit/kit.sh" add engine --cuda-arch "$arch" --root "$root" --ui none --no-links
+    "$project/bin/local-coworker" add engine --cuda-arch "$arch" --root "$root" --ui none --no-links
   binary="$root/engine/build/bin/llama-server"
   test -x "$binary"
   ls -l "$binary" | awk '{print "built:", $5, "bytes"}'
@@ -60,7 +60,7 @@ apt-get update -qq
 apt-get install -y -qq --no-install-recommends "$@" >/dev/null
 echo "installed only: $*"
 mkdir -p /work && useradd --create-home --home-dir /work/tester tester
-cp -r /src /work/tester/kit
-chown -R tester /work/tester/kit
+cp -r /src /work/tester/local-coworker
+chown -R tester /work/tester/local-coworker
 exec runuser -u tester -- env HOME=/work/tester "PATH=$PATH" "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}" \
-  bash /work/tester/kit/scripts/cuda-build-check.sh as-user "$arch"
+  bash /work/tester/local-coworker/scripts/cuda-build-check.sh as-user "$arch"

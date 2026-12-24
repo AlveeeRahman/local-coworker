@@ -1,36 +1,37 @@
 # Every skill
 
-Every skill local-coworker can install, by where it comes from. The descriptions are short summaries; each skill's own `SKILL.md` is the full text. `coworker skills list` shows the ones your install has.
+Every skill local-coworker can install, by where it comes from. The descriptions are short summaries; each skill's own `SKILL.md` is the full text. `local-coworker skills list` shows the ones your install has.
 
 | Source | Skills | Installed with | On by default |
 |---|---|---|---|
-| [This project](#this-project) | 4 | Always | Yes |
+| [This project](#this-project) | 5 | Always; `playwright` and `deskdive` with their tools | Yes |
 | [Ponytail](#ponytail) | 7 | Workflow add-ons | Yes |
 | [Superpowers](#superpowers) | 15 | Workflow add-ons | Yes |
 | [Humanizer and Caveman](#humanizer-and-caveman) | 2 | Workflow add-ons | Yes |
 | [Obsidian plugin](#obsidian-plugin) | 7 | Workflow add-ons | Yes |
 | [advanced-delegation plugin](#advanced-delegation-plugin) | 1 | Workflow add-ons | Yes |
-| [Skill packs](#skill-packs) | 19 | Skill packs | Yes, all nine packs |
-| [Extra plugins](#extra-plugins) | 9 | Extra plugins | No |
+| [Skill packs](#skill-packs) | 28 | Skill packs | Yes, all twelve packs |
+| [Extra plugins](#extra-plugins) | 7 | Extra plugins | No |
 
 Hermes Agent also ships skills of its own, which Hermes's documentation describes. When a pack skill has the same name as one already in your install, the pack's copy is left out.
 
-Several skills cover neighbouring ground. [Which skill for which job](packs.md#which-skill-for-which-job) gives each one role, and the kit writes the installed part of that list into the agent's `SOUL.md`.
+Several skills cover neighbouring ground. [Which skill for which job](packs.md#which-skill-for-which-job) gives each one role, and Local Coworker writes the installed part of that list into the agent's `SOUL.md`.
 
 ## This project
 
-Ship in the repository. Loaded at the start of every chat.
+Ship in the repository. Each is loaded when a request needs it or you type its command.
 
 | Skill | What it does |
 |---|---|
 | `engineering-loop` | The default for code work: reproduce, change, verify, leave evidence, without stopping between steps. `hermes-loop` runs it unattended against a check. See [Skills](../guides/skills.md#the-engineering-loop-from-the-terminal) |
 | `project-brain` | Recall and save per-project decisions and handoffs. See [Project memory](../guides/project-memory.md) |
 | `agent-reach` | Web research on a budget: search, read at most five pages, verify with a second search, save findings to the vault. Adapted from [Agent-Reach](https://github.com/Panniantong/Agent-Reach) |
-| `desktop-control` | When to use the browser or the desktop, the exact tool arguments, and the safety rules. See [DeskDive integration](../concepts/deskdive.md#the-hermes-side-the-desktop-control-skill) |
+| `playwright` | Web pages and web searches: the exact tool arguments, and what to do when a site turns the browser away. See [Browser and desktop control](../guides/browser-and-desktop.md) |
+| `deskdive` | The user's own screen, also when you say "computer use": the exact tool arguments and the safety rules. See [DeskDive integration](../concepts/deskdive.md#the-hermes-side-the-deskdive-skill) |
 
 ## Ponytail
 
-[Ponytail](https://github.com/DietrichGebert/ponytail) v5.4.0 by Dietrich Gebert, MIT. A Hermes plugin with an always-on "lazy senior developer" mode, and a slash command for each skill.
+[Ponytail](https://github.com/DietrichGebert/ponytail) v5.4.0 by Dietrich Gebert, MIT. A Hermes plugin with a "lazy senior developer" mode, and a slash command for each skill. It is off until you ask for it: type `/ponytail`, or write its name in your message. That counts for that chat only, and `/ponytail off` ends it.
 
 | Skill | What it does |
 |---|---|
@@ -69,7 +70,7 @@ Ship in the repository. Loaded at the start of every chat.
 | Skill | What it does | From |
 |---|---|---|
 | `humanizer-upstream` | Rewrites AI-sounding prose so it reads like the writer, without changing what it says. Renamed from `humanizer` because Hermes ships a skill of that name | [Humanizer](https://github.com/blader/humanizer) v5.0.0 by blader, MIT |
-| `caveman` | A terse voice: the answer first, no filler, every technical fact kept. On until you say "stop caveman" or "normal mode" | [Caveman](https://github.com/JuliusBrussee/caveman) v5.1.0 by Julius Brussee, MIT |
+| `caveman` | A terse voice: the answer first, no filler, every technical fact kept. On until you say "stop caveman" or "normal mode" | [Caveman](https://github.com/JuliusBrussee/caveman) v5.1.0 by Julius Brussee, Apache-2.0 |
 
 ## Obsidian plugin
 
@@ -89,41 +90,50 @@ Some of these call programs (`obsidian`, `ob`, `defuddle`, `knap`) that the inst
 
 ## advanced-delegation plugin
 
-Hermes's official `advanced-delegation` plugin, MIT. It lets the agent pick a named model route for each helper agent; the kit sets up those routes when a worker model is installed (see [Roles](../guides/models.md#roles-which-model-does-what)).
+Hermes's official `advanced-delegation` plugin, MIT. It lets the agent pick a named model route for each helper agent; Local Coworker sets up those routes when a worker model is installed (see [Roles](../guides/models.md#roles-which-model-does-what)).
 
 | Skill | What it does |
 |---|---|
 | `model-routing` | Send each helper task to the cheapest route that passes, keeping a local record of outcomes |
 
-The add-ons also install Hermes's official `agent-importers` plugin, which has no skills: it adds `coworker import-agent`, which brings an OpenClaw, Claude Code, Codex CLI, Cursor or Grok Bot setup across. It previews first and never imports API keys.
+The plugin itself gives the swarm its routes: `delegate_task` can name the model a worker runs on. `/delegation` shows the routes and switches between them. To bring skills from Claude Code, see [Skills you use in Claude Code](../guides/skills.md#skills-you-use-in-claude-code).
 
 ## Skill packs
 
-Fetched from their own repositories at pinned commits into `skills/upstream/`. Sources and licences: [Skill packs and plugins](packs.md#skill-packs).
+Fetched from their own repositories at pinned commits, or copied from this one, into `skills/upstream/`. Sources and licences: [Skill packs and plugins](packs.md#skill-packs).
 
 | Skill | Pack | What it does |
 |---|---|---|
-| `doublecheck` | `doublecheck` | Checks an answer's claims: extracts them, looks for sources that support or contradict each, reviews for hallucination patterns, and reports. Needs web search |
+| `doublecheck` | `doublecheck` | Takes the claims out of an answer or a draft, looks each one up and gives a source to open. Needs web search |
 | `research-hound` | `research-hound` | Literature review, citation checks, claim audits, scientific writing checklists and rubric scoring |
 | `skill-vision` | `skill-vision` | Validates, tests and scores agent skills: format, scripts, quality, security, size |
 | `agent-oracle` | `agent-oracle` | Designs multi-agent and long-running agent systems: how many agents, which topology, what stops the loop, evaluations |
-| `market-research` | `pm-ba` | Market research, competitor comparison, market sizing and trends. Needs web search |
-| `meeting-synthesizer` | `pm-ba` | Turns meeting notes or transcripts into decisions and action items |
-| `prd-generator` | `pm-ba` | Product requirements documents |
-| `stakeholder-updates` | `pm-ba` | Status reports and stakeholder updates |
-| `user-story-writer` | `pm-ba` | User stories and acceptance criteria from any brief |
 | `llm-wiki` | `hermes-optional` | Builds and queries an interlinked Markdown knowledge base |
 | `research-paper-writing` | `hermes-optional` | Writes a machine-learning conference paper, from experiments to submission |
 | `grill-me` | `hermes-optional` | Questions you about a plan until its open decisions are settled, before any code |
 | `ast-grep` | `hermes-optional` | Searches and rewrites code by its structure across many files |
-| `avoid-ai-writing` | `avoid-ai-writing` | Finds AI writing patterns with a rule-based detector, and rewrites them |
 | `docx` | `documents` | Creates, reads and edits Word documents |
 | `pptx` | `documents` | Creates, reads and edits PowerPoint presentations |
 | `xlsx` | `documents` | Creates, reads and edits spreadsheets, including CSV |
-| `security-threat-model` | `security-review` | A threat model of a repository: trust boundaries, assets, attackers, abuse paths, mitigations |
-| `security-best-practices` | `security-review` | A security best-practice review of Python, JavaScript or Go code |
+| `skill-creator` | `builders` | Writes a skill, tries it out and improves it |
+| `mcp-builder` | `builders` | Writes an MCP server in Python or TypeScript, which gives an agent new tools |
+| `agent-workflow-designer` | `agent-engineering` | Plans a workflow for several agents: in a row, side by side, with a router or a reviewer, and what each hands over |
+| `skill-tester` | `agent-engineering` | Checks a skill's structure, runs its scripts and grades it |
+| `mcp-server-builder` | `agent-engineering` | Makes an MCP server from an OpenAPI file |
+| `blender-core` | `blender` | Runs Python in Blender, inspects a file, and plans a project from first shapes to the finished model |
+| `blender-character-rigging` | `blender` | Skeletons, inverse kinematics, weights and stress poses |
+| `blender-animation` | `blender` | Keyframes, motion capture onto another skeleton, walk cycles |
+| `blender-export-pipelines` | `blender` | Export to Unity, Unreal, Godot, Roblox and the web, checked by reading the file back |
+| `threejs-animation` | `threejs` | Moving 3D on a web page with Three.js or React Three Fiber |
+| `security-best-practices` | `security-review` | Reviews Python, JavaScript or Go code for security, with a page of rules for each of ten kinds of project, such as Django, Flask, FastAPI, Express, Next.js, React and Vue |
+| `deep-research` | `included` | A long report with sources: workers read side by side, the main model checks and writes. Needs web search |
+| `hall-hunter` | `included` | Looks for claims that are not true in a document, a README or an answer, and proves each finding |
+| `huggingface` | `included` | Finding, running, fine-tuning and publishing models from the Hugging Face Hub |
+| `local-pdf` | `included` | Reads PDFs and scans on this machine, with OCR for text, tables and formulas |
+| `long-run-ops` | `included` | Checks that a long job is really moving, and restarts it without losing work |
+| `machine-learning` | `included` | Predicting, grouping and forecasting from data with scikit-learn, Transformers and TimesFM |
 
-The five `pm-ba` skills carry a note the installer adds on running under Hermes. The three `documents` skills carry a note to check for LibreOffice, pandoc and poppler first. Hermes's optional `pr-lens` skill is left out on purpose, because it runs an npm package at whatever version is newest.
+Skills written for another program carry a note the installer adds: which tools to use on Hermes, and to check for a program before relying on it. Hermes's optional `pr-lens` skill is left out on purpose, because it runs an npm package at whatever version is newest.
 
 ## Extra plugins
 
@@ -131,8 +141,6 @@ Off unless chosen. See [Extra plugins](../guides/plugins.md).
 
 | Skill | Plugin | What it does |
 |---|---|---|
-| `planning-with-files` | `planning-with-files` | Keeps `task_plan.md`, `findings.md` and `progress.md` in the project and recovers from them after a lost context |
-| `hermes-lcm` | `hermes-lcm` | Uses, configures and searches the lossless context store |
 | `security-audit` | `hermes-security` | Audits a repository for security flaws |
 | `security-diff-review` | `hermes-security` | Reviews a change for security flaws |
 | `threat-model` | `hermes-security` | Maps security boundaries and assumptions |

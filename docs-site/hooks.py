@@ -1,7 +1,7 @@
 """MkDocs hook: make links that point outside docs/ work on the site.
 
 The pages under docs/ are read in two places: on GitHub, and on the built site.
-A link such as ../SECURITY.md or ../pins.json is right on GitHub but names a
+A link such as ../SECURITY.md or ../config/versions.json is right on GitHub but names a
 file the site does not have, and text pulled in from the repository's root
 (the changelog, the security policy) links relative to the root. This hook
 looks at every link and image the site would leave unresolved and

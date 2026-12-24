@@ -10,11 +10,11 @@ The paper separates what a project **claims** to need, what it needs to **work**
 
 | Layer | In the paper | Here |
 |---|---|---|
-| Claimed | The dependency file the agent wrote | [`dependencies.json`](../dependencies.json): every program, library and file the kit needs from the machine, by component, with package names. [dependencies.md](dependencies.md) is generated from it |
+| Claimed | The dependency file the agent wrote | [`config/dependencies.json`](../config/dependencies.json): every program, library and file Local Coworker needs from the machine, by component, with package names. [dependencies.md](dependencies.md) is generated from it |
 | Working | Claimed, plus whatever had to be added before it ran | Kept equal to the claimed list by two checks. A unit test reads the installer's code and fails if it calls a program that is not declared. CI installs exactly the declared packages into bare Ubuntu 22.04, Ubuntu 24.04, Debian 12 and Fedora 43 containers and then runs the unit tests and a real install as an ordinary user |
-| Run time | Every package loaded, direct or transitive | Nothing is resolved at install time. Python environments are installed from lock files with a hash for every package, transitive ones included (`locks/`). The browser tool comes from an npm lock file with integrity hashes. Hermes, the engine, DeskDive, add-ons, skills and plugins are fetched at full commit hashes, and Hermes installs its own dependencies from its own lock file at that commit. Model files are pinned by SHA-256 |
+| Run time | Every package loaded, direct or transitive | Nothing is resolved at install time. Python environments are installed from lock files with a hash for every package, transitive ones included (`requirements/`). The browser tool comes from an npm lock file with integrity hashes. Hermes, the engine, DeskDive, add-ons, skills and plugins are fetched at full commit hashes, and Hermes installs its own dependencies from its own lock file at that commit. Model files are pinned by SHA-256 |
 
-Each install also records what it was made with (kit version, Python, distribution, GPU driver, CUDA toolkit, tool versions) in `kit-state.json`, and `kit report` prints it, so a later failure can be compared with the conditions that worked.
+Each install also records what it was made with (its version, Python, distribution, GPU driver, CUDA toolkit, tool versions) in `install-state.json`, and `local-coworker report` prints it, so a later failure can be compared with the conditions that worked.
 
 ## Executing in a clean environment
 
@@ -22,7 +22,7 @@ The paper counts a project as reproducible only if it runs with no debugging and
 
 - **Clean-room installs.** Four bare containers, each given only the declared packages (`scripts/clean-room.sh`).
 - **A full install on a fresh virtual machine,** followed by voice typing, the skill packs, the extra plugins and the add-ons, each fetched at its pin, then the same install again to show it changes nothing.
-- **The documented commands are the tested commands.** CI runs `install.sh`, `kit doctor`, `kit add` and the rest as the README writes them.
+- **The documented commands are the tested commands.** CI runs `install.sh`, `local-coworker doctor`, `local-coworker add` and the rest as the README writes them.
 
 ## CUDA
 
@@ -38,7 +38,7 @@ What is not checked, because hosted CI has no GPU: that the built engine *runs*,
 Most failures in the paper were not missing dependencies but code that did not run: wrong paths, undefined variables, broken syntax. Against that:
 
 - unit tests on the oldest and newest supported Python (3.9, 3.12, 3.13), and on whatever each clean-room distribution ships, up to 3.14;
-- a static check for undefined and unused names (pyflakes, installed from a hash-locked file) and shellcheck on the shell scripts;
+- a static check for likely bugs, swallowed errors and unused code (ruff, installed from a hash-locked file, with its rules named in `ruff.toml`) and shellcheck on the shell scripts;
 - the full-screen installer driven through a pseudo-terminal with real key presses;
 - tests with hostile inputs: archives that try to write outside their folder, model files with impossible headers, redirects to other hosts, state files that name paths outside the install;
 - an audit of the documentation's claims against the code, whose findings were fixed (the changelog lists them).
@@ -57,8 +57,8 @@ The paper's third component is the instructions. Here the README's install comma
 ## Checking it yourself
 
 ```bash
-kit deps                                   # the declared list, checked against this machine
+local-coworker dependencies                                   # the declared list, checked against this machine
 python3 -I -m unittest discover -s tests   # includes the test that the code calls nothing undeclared
 docker run --rm -v "$PWD":/src:ro ubuntu:24.04 \
-  bash /src/scripts/clean-room.sh apt $(./kit.sh deps --apt core bootstrap)
+  bash /src/scripts/clean-room.sh apt $(bin/local-coworker dependencies --apt core bootstrap)
 ```

@@ -1,0 +1,77 @@
+diff --git a/src/control/native.rs b/src/control/native.rs
+index 2e6c297..b2b116b 100644
+--- a/src/control/native.rs
++++ b/src/control/native.rs
+@@ -20,15 +20,38 @@ pub(super) fn focused(observation: &Observation, target: &str) -> bool {
+ }
+ 
+ pub(super) async fn launch(intent: &str, target: &str) -> Result<(), ControlError> {
+-    let mut command = launcher(intent, target)?;
+-    let status = command
++    // wmctrl does its work before it exits, so its result is always awaited.
++    let grace = (intent != "focus_window").then_some(LAUNCH_GRACE);
++    run(launcher(intent, target)?, intent, grace).await
++}
++
++/// xdg-open recognizes a desktop environment and exits, or runs the browser
++/// itself and stays until it closes. A launcher that has not failed by now
++/// has started its application.
++const LAUNCH_GRACE: Duration = Duration::from_secs(3);
++
++async fn run(
++    mut command: Command,
++    intent: &str,
++    grace: Option<Duration>,
++) -> Result<(), ControlError> {
++    let mut child = command
+         .stdin(Stdio::null())
+         .stdout(Stdio::null())
+         .stderr(Stdio::null())
+         .kill_on_drop(true)
+-        .status()
+-        .await
++        .spawn()
+         .map_err(|err| DesktopError::Unavailable(err.to_string()))?;
++    let exited = match grace {
++        Some(grace) => tokio::time::timeout(grace, child.wait()).await,
++        None => Ok(child.wait().await),
++    };
++    let Ok(status) = exited else {
++        // Reap it whenever the application closes.
++        tokio::spawn(async move { child.wait().await });
++        return Ok(());
++    };
++    let status = status.map_err(|err| DesktopError::Unavailable(err.to_string()))?;
+     if !status.success() {
+         return Err(DesktopError::Backend(format!("{intent} failed: {status}")).into());
+     }
+@@ -147,4 +170,29 @@ mod tests {
+             ));
+         }
+     }
++
++    #[cfg(unix)]
++    #[tokio::test]
++    async fn a_launcher_that_stays_open_counts_as_started_but_a_failed_one_does_not() {
++        let grace = Some(Duration::from_millis(200));
++        let sleep = || {
++            let mut command = Command::new("sleep");
++            command.arg("5");
++            command
++        };
++        let start = Instant::now();
++        run(sleep(), "open_url", grace).await.unwrap();
++        assert!(start.elapsed() < Duration::from_secs(2));
++        run(Command::new("true"), "open_url", grace).await.unwrap();
++        let error = run(Command::new("false"), "open_url", grace)
++            .await
++            .unwrap_err();
++        assert!(error.to_string().contains("open_url failed"), "{error}");
++        // Without a grace period the exit is the result.
++        let waited = tokio::time::timeout(
++            Duration::from_millis(400),
++            run(sleep(), "focus_window", None),
++        );
++        assert!(waited.await.is_err());
++    }
+ }

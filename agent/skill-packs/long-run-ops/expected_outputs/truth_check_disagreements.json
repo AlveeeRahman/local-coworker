@@ -1,0 +1,59 @@
+{
+  "systemd": {
+    "available": true,
+    "MainPID": 0,
+    "NRestarts": 200,
+    "ExecMainStartTimestamp": "Thu 2026-01-15 03:20:29 UTC",
+    "ActiveState": "activating",
+    "SubState": "auto-restart",
+    "FragmentPath": "/home/user/.config/systemd/user/nightly-import.service",
+    "log_sinks": [
+      {
+        "directive": "StandardOutput",
+        "value": "append:/srv/nightly-import/logs/import.log"
+      },
+      {
+        "directive": "StandardError",
+        "value": "append:/srv/nightly-import/logs/import.log"
+      }
+    ]
+  },
+  "pidfile": {
+    "exists": true,
+    "path": "run/import.pid",
+    "pid": 41020,
+    "alive": true,
+    "cmdline": "bash -c \n  cd \"/srv/nightly-import\"\n  while true; do\n    \"/srv/training-env/bin/python\" -m importer.worker >> log"
+  },
+  "lockfile": {
+    "exists": true,
+    "path": "run/import.lock",
+    "contents": "",
+    "holders": [
+      {
+        "pid": 41022,
+        "cmdline": "/srv/training-env/bin/python -m importer.worker"
+      }
+    ]
+  },
+  "log": {
+    "exists": true,
+    "path": "logs/import.log",
+    "size": 120400,
+    "age_seconds": 35.7,
+    "tail": [
+      "[2026-01-15 03:12:32] target: 5000 records + 500 images",
+      "[2026-01-15 03:13:29] another nightly-import daemon already holds run/import.lock \u2014 exiting",
+      "[2026-01-15 03:14:29] another nightly-import daemon already holds run/import.lock \u2014 exiting"
+    ]
+  },
+  "port": {
+    "port": 8080,
+    "open": true
+  },
+  "disagreements": [
+    "journalctl will be EMPTY for nightly-import.service: the unit sets StandardError/StandardOutput=append:/srv/nightly-import/logs/import.log, so output goes to that file, not the journal. Tail /srv/nightly-import/logs/import.log instead.",
+    "the unit has restarted 200 time(s) - something is killing it. Check the checkpoint for partial or duplicated work around each restart."
+  ],
+  "supervisor_says_running": false
+}

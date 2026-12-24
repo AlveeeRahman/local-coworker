@@ -23,6 +23,9 @@ An answer the installer cannot use stops it before anything changes, with a mess
 | `vision` | `true`, `false` | `true` | Download image projectors, so models can read images and screenshots |
 | `context_window` | `"auto"`, or `272000`, `131072`, `65536`, `32768` (a number or the same in quotes) | `"auto"` | The [context window](../guides/context-window.md) for every model |
 | `default_model` | model ID | Chosen by the installer | The default model. Must be one of `models`, unless `model_links` is given |
+| `worker_model` | model ID, or `"main"` | The smallest one that suits | The model that runs the workers of a swarm. `"main"` lets the main model do it |
+| `test_models` | `true`, `false` | `false` | [Test each model](../guides/context-window.md#test-it-on-your-machine) at the end, and set a window that does not fit to one that does |
+| `browser_hidden` | `true`, `false` | by itself | Run the browser hidden or in a window |
 | `cloud_default` | text | none | With `brain: "cloud"`, the cloud model to start with, such as `"anthropic/claude-sonnet-4.6"` |
 
 These answer the questions about finding other models. Without a person to choose from search results they are rarely useful; `model_links` is simpler.
@@ -43,13 +46,13 @@ These answer the questions about finding other models. Without a person to choos
 | `key_anthropic`, `key_openai`, `key_openrouter`, `key_google`, `key_huggingface` | text | none | The keys themselves |
 
 !!! warning "Protect a file that holds keys"
-    Make it readable only by you (`chmod 600 FILE`). The installer warns when others can read a file with keys in it. Or leave keys out and add them after the install with `kit add key`.
+    Make it readable only by you (`chmod 600 FILE`). The installer warns when others can read a file with keys in it. Or leave keys out and add them after the install with `local-coworker add key`.
 
 ### Tools
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `components` | list | `["memory", "addons", "skills", "browser"]` | The tools to install, from: `memory`, `addons`, `skills`, `plugins`, `browser`, `desktop`, `voice`, `listen`, `traces`, `service` |
+| `components` | list | `["memory", "addons", "skills", "browser", "desktop", "reader"]` | The tools to install, from: `memory`, `addons`, `skills`, `plugins`, `browser`, `desktop`, `reader`, `voice`, `listen`, `traces`, `service` |
 | `skill_packs` | list of pack names | every pack | With `skills` in `components`: which [skill packs](packs.md#skill-packs) |
 | `plugin_packs` | list of plugin names | `[]` | With `plugins` in `components`: which [extra plugins](packs.md#extra-plugins) |
 
@@ -72,10 +75,10 @@ These answer the questions about finding other models. Without a person to choos
 
 ## Example
 
-The repository's [`docs/answers.example.json`](../answers.example.json):
+The repository's [`examples/answers.json`](https://github.com/AlveeeRahman/local-coworker/blob/main/examples/answers.json):
 
 ```json
---8<-- "docs/answers.example.json"
+--8<-- "examples/answers.json"
 ```
 
 The same in TOML:
@@ -86,5 +89,5 @@ brain = "local"
 models = ["Qwen4-35B-A3B-UD-IQ4_XS"]
 context_window = "auto"
 components = ["memory", "addons", "skills", "browser"]
-skill_packs = ["doublecheck", "research-hound"]
+skill_packs = ["documents", "research-hound"]
 ```
